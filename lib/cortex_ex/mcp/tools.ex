@@ -12,6 +12,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Logs,
     CortexEx.MCP.Tools.Requests,
     CortexEx.MCP.Tools.Runtime,
+    CortexEx.MCP.Tools.Diagnose,
     CortexEx.MCP.Tools.Oban,
     CortexEx.MCP.Tools.Config,
     CortexEx.MCP.Tools.Telemetry,
