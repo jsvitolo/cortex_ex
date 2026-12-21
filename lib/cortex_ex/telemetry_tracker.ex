@@ -104,6 +104,19 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   @impl true
+  def handle_call(:diagnostic_sample, _from, state) do
+    events =
+      for e <- state.events,
+          {source, duration} <- slow_event(e),
+          do: %{
+            timestamp: e.timestamp,
+            source: source,
+            duration_ms: System.convert_time_unit(duration, :native, :millisecond)
+          }
+
+    {:reply, events, state}
+  end
+
   def handle_call(:attach, _from, state) do
     if telemetry_available?() do
       new_state = do_attach(state)
@@ -310,6 +323,21 @@ defmodule CortexEx.TelemetryTracker do
     do: starts_with?(rest_name, rest_prefix)
 
   defp starts_with?(_, _), do: false
+
+  defp slow_event(e) do
+    cond do
+      ecto_query_event?(e.name) ->
+        duration = total_duration_native(e.measurements)
+        if duration >= ms_to_native(100), do: [{:slow_queries, duration}], else: []
+
+      http_event?(e.name) ->
+        duration = native_duration(e.measurements)
+        if duration >= ms_to_native(500), do: [{:slow_requests, duration}], else: []
+
+      true ->
+        []
+    end
+  end
 
   defp ecto_query_event?(name) when is_list(name) do
     match?([:ecto | _], name) and :query in name

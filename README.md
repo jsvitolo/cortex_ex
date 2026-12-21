@@ -230,6 +230,15 @@ Processes that exit before inspection are skipped. An `ok` status means no
 threshold was reached in the sample. Repeat measurements to distinguish
 short bursts from sustained pressure.
 
+When findings are present, `conclusions` correlates the returned BEAM findings
+with the last 60 seconds of retained application events, comparing HTTP p95 and
+exception counts against the preceding minute. It includes slow Ecto/Phoenix
+telemetry, warning or higher logs for matching PIDs, and a snapshot of paused
+or fully occupied local queues on supported default Oban instances. The
+correlation is temporal. It does not establish causation. Check
+`unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
+means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
 ## MCP Configuration
 
 Add to your `.mcp.json`:

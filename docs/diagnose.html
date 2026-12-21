@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diagnose — Diagnóstico da BEAM | cortex_ex</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafafc;--paper:#fff;--ink:#1c1d26;--line:#dedfea;--accent:#4a43ae;--soft:#edecfa;--warn:#895609;--red:#ac2839}
+@media(prefers-color-scheme:dark){
+:root{--bg:#16171e;--paper:#1e2029;--ink:#e8e8f0;--line:#39394e;--accent:#bcb6ff;--soft:#302d50;--warn:#efbc64;--red:#ff9098}}
+body{background:var(--bg);color:var(--ink);font:17px/1.6 "Avenir Next",system-ui,sans-serif;margin:auto;max-width:880px;padding:3rem 5vw}
+header,section{border-bottom:1px solid var(--line);padding-bottom:1.6rem}
+h1,h2,h3{line-height:1.2;letter-spacing:-.03em}
+h1{font: bold clamp(3rem,9vw,5rem) monospace;letter-spacing:-.06em;margin:.25em 0}
+h2{margin:1.5em 0 .7em}
+a,small,dt,summary{color:var(--accent);font-weight:600}
+small{letter-spacing:.1em;text-transform:uppercase}
+nav{display:flex;gap:.5em 1.5em;flex-wrap:wrap}
+a{text-underline-offset:.22em}
+code,pre{font: .9em/1.6 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+pre{background:#211f33;color:#eeeefe;padding:1.2em;border-radius:10px;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%;background:var(--paper);font-size:.95em}
+td,th{border-bottom:1px solid var(--line);padding:.8em;text-align:left;vertical-align:top}
+th,aside{background:var(--soft)}
+th:nth-child(2){color:var(--warn)}
+th:nth-child(3){color:var(--red)}
+aside{padding:1.2em;border-left:4px solid var(--accent)}
+dd{margin:0 0 1em}
+summary{cursor:pointer}
+footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
+@media(max-width:540px){body{font-size:16px;padding-top:2rem}td,th{padding:.5em;font-size:.88em}table{table-layout:fixed}th:first-child{width:40%}}
+@media print{body{--bg:white;--ink:black;--accent:#333;--paper:white;--soft:#eee;padding:0;font-size:10pt}nav,summary{display:none}pre{color:black;background:#eee}tr,pre,aside{break-inside:avoid}h2,h3{break-after:avoid}}
+</style>
+</head>
+<body>
+<header id="inicio">
+<small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
+<h1>diagnose</h1>
+<p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+</header>
+<main>
+<section id="passos">
+<h2>Passo a passo para investigar lentidão</h2>
+<h3>1. Conecte o agente à aplicação</h3>
+<p>Se o agente já lista <code>diagnose</code>, avance para o passo 2. Para testar a versão local em desenvolvimento, inclua a dependência abaixo na lista de <code>deps/0</code> do projeto Phoenix. Ajuste o caminho se os repositórios não estiverem lado a lado.</p>
+<pre>{:cortex_ex, path: "../cortex_ex", only: :dev}</pre>
+<p>Execute <code>mix deps.get</code>. No <code>endpoint.ex</code> da aplicação, antes do bloco de recarga de código e do roteador, adicione o plug uma única vez.</p>
+<pre>if Mix.env() == :dev do
+  plug CortexEx
+end</pre>
+<p>Inicie a aplicação com <code>mix phx.server</code>. Em um cliente que use <code>.mcp.json</code>, inclua a entrada abaixo, preservando os outros servidores. Ajuste a porta conforme a aplicação.</p>
+<pre>{
+  "mcpServers": {
+    "cortex_ex": {
+      "url": "http://localhost:4000/cortex_ex/mcp"
+    }
+  }
+}</pre>
+<p>Reconecte o cliente e confira se <code>tools/list</code> inclui <code>diagnose</code> e <code>process_info</code>. Se houver autenticação, entre com uma conta com acesso de leitura. Mantenha o exemplo sem autenticação restrito ao ambiente local.</p>
+<h3>2. Reproduza o sintoma e faça a primeira coleta</h3>
+<p>Em desenvolvimento, execute a operação afetada em condições normais por um minuto. Repita durante a lentidão e rode o diagnóstico enquanto ela ocorre. Para um incidente em andamento, colete imediatamente. O histórico disponível já serve de referência.</p>
+<aside><strong>Pedido para o agente</strong><br>O checkout está lento. Execute <code>diagnose</code> com <code>quick</code> falso e <code>limit</code> 5. Compare os achados da BEAM com o p95, os erros e as consultas lentas. Informe quais dados faltaram e separe as observações das hipóteses.</aside>
+<h3>3. Confira as evidências</h3>
+<ol>
+<li>Leia <code>status</code>, <code>coverage</code> e <code>unavailable_sources</code>. Se <code>finding_count</code> exceder o tamanho de <code>findings</code>, aumente <code>limit</code> para incluir mais achados na correlação.</li>
+<li>Compare <code>conclusions[0].signals</code> com os PIDs em <code>findings</code>. Se a lista de conclusões estiver vazia, confira os achados diretamente. Sem alerta da BEAM, a ferramenta pula a consulta aos coletores.</li>
+<li>Para uma fila crescente, consulte <code>process_info</code> com o PID real e repita a coleta no mesmo nó. Veja o <a href="#exemplo">exemplo com duas chamadas</a>. Se o PID mudou, verifique se o processo reiniciou antes de comparar os valores.</li>
+</ol>
+<h3>4. Valide a correção</h3>
+<p>Repita a mesma operação com carga semelhante. Compare o tamanho e a variação da fila em várias coletas. Depois de um minuto, compare também o p95 e os erros com o período anterior. Se o alerta da BEAM desaparecer, use <code>get_recent_requests</code> e <code>get_errors</code> para conferir os indicadores da aplicação separadamente.</p>
+</section>
+<section id="uso">
+<h2>Como chamar</h2>
+<p>Com permissão de leitura (<code>read</code>), peça ao agente conectado ao CortexEx que execute <code>diagnose</code> no nó atual. Para investigar se há filas crescendo, mantenha o modo padrão.</p>
+<pre>{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "diagnose",
+    "arguments": { "limit": 5 }
+  }
+}</pre>
+<p>Os dois parâmetros são opcionais. Use <code>{}</code> em <code>arguments</code> para aceitar os padrões.</p>
+<dl>
+<dt><code>quick</code> · booleano · padrão <code>false</code></dt>
+<dd>No modo <code>sampled</code>, a ferramenta espera 250 ms entre duas coletas dos processos. Com <code>{"quick": true}</code>, faz uma única coleta e retorna <code>mode: "quick"</code>. Esse modo detecta filas longas, mas não mede crescimento.</dd>
+<dt><code>limit</code> · inteiro de 1 a 50 · padrão 10</dt>
+<dd>Limita quantos achados aparecem em <code>findings</code>. Reduzir esse valor não diminui o número de processos inspecionados.</dd>
+</dl>
+</section>
+<section id="exemplo">
+<h2>A fila está crescendo?</h2>
+<p>Neste exemplo fictício, um processo tinha 120 mensagens pendentes na primeira coleta e 180 na segunda. Veja o item correspondente dentro de <code>findings</code>.</p>
+<pre>{
+  "type": "mailbox_growth",
+  "severity": "warning",
+  "evidence": {
+    "pid": "#PID&lt;0.123.0&gt;",
+    "name": "Shop.PriceCache",
+    "current_function": "{Shop.PriceCache, :handle_cast, 2}",
+    "memory_bytes": 8388608,
+    "message_queue_len": 180,
+    "interval_ms": 250,
+    "queue_delta": 60,
+    "growth_per_second": 240.0,
+    "reductions_delta": 12400,
+    "location": {"file": "price_cache.ex", "line": 42}
+  },
+  "next_step": "Queue grew during sampling. Check producers and slow callbacks with process_info."
+}</pre>
+<aside><strong>A fila cresceu 60 mensagens em 250 ms.</strong> Isso equivale a 240 mensagens por segundo de crescimento líquido durante a amostra. O processo pode ter consumido mensagens nesse intervalo, então a taxa de envio continua desconhecida. O campo <code>location</code> só aparece quando a BEAM informa o arquivo e a linha em que o processo estava.</aside>
+<h3>Como investigar</h3>
+<ol>
+<li>Repita <code>diagnose</code> no modo padrão. Compare o mesmo PID em várias coletas para saber se a fila continua crescendo ou se o processo consegue esvaziá-la.</li>
+<li>Consulte <code>process_info</code> com o PID retornado. Confira o estado do processo, a função atual e o tamanho da fila.</li>
+<li>Se a fila continuar crescendo e a mesma função aparecer com frequência, revise o trabalho feito pelo callback e os produtores que o acionam. Uma única amostra não identifica o remetente nem comprova onde está o gargalo.</li>
+</ol>
+<pre>{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "method": "tools/call",
+  "params": {
+    "name": "process_info",
+    "arguments": { "pid": "#PID&lt;0.123.0&gt;" }
+  }
+}</pre>
+<p>O campo <code>reductions_delta</code> indica quanto avançou o contador de trabalho da BEAM para esse processo. Não representa tempo de CPU nem quantidade de mensagens processadas. A taxa de crescimento usa o intervalo real de cada PID, que pode ultrapassar 250 ms.</p>
+</section>
+<section id="correlacao">
+<h2>O que aconteceu na aplicação no mesmo período?</h2>
+<p>Quando há achados da BEAM, <code>conclusions</code> reúne os achados exibidos em <code>beam</code> e os sinais da aplicação em <code>signals</code>. O campo <code>summary</code> destaca o primeiro achado e um exemplo de cada fonte disponível. Se não houver sinais relevantes ou achados, a lista fica vazia.</p>
+<p>Imagine que, enquanto a fila de <code>Shop.PriceCache</code> crescia, o p95 de <code>POST MyAppWeb.CheckoutController.create</code> passou de 80 para 850 ms e ocorreram dois erros de conexão. Investigue se essa ação usa o cache e se os erros persistem nas próximas medições. A coincidência temporal, indicada por <code>temporal_overlap</code>, não comprova a causa.</p>
+<dl>
+<dt>Requisições e erros</dt>
+<dd>O relatório compara os últimos 60 segundos com os 60 anteriores. Inclui grupos com p95 de pelo menos 500 ms ou que tenham dobrado com aumento de pelo menos 100 ms. O agrupamento usa método HTTP, controller e ação Phoenix quando disponíveis, ou apenas o método. Um p95 anterior nulo indica ausência de amostras. Os erros aparecem por tipo quando a contagem sobe, incluindo ocorrências repetidas.</dd>
+<dt>Telemetria e logs</dt>
+<dd>O relatório mostra volume e duração máxima de eventos Ecto de pelo menos 100 ms e Phoenix de pelo menos 500 ms. Uma requisição pode gerar vários eventos. Os logs entram como contagens de avisos ou níveis superiores apenas para PIDs dos achados. O diagnóstico omite URLs, parâmetros, SQL e textos dos logs.</dd>
+<dt>Oban e localização</dt>
+<dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
+</dl>
+<aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="limiares">
+<h2>Quando um sinal vira alerta</h2>
+<p>Os limiares são inclusivos. Para a fila de execução, divida <code>run_queue</code> por <code>schedulers_online</code>. Com quatro schedulers online, por exemplo, o alerta começa em 8 e o nível crítico em 32.</p>
+<table>
+<thead><tr><th scope="col">Sinal</th><th scope="col">warning</th><th scope="col">critical</th></tr></thead>
+<tbody>
+<tr><td>Átomos, processos ou ports, cada um em relação ao próprio limite</td><td>80%</td><td>95%</td></tr>
+<tr><td>Fila de execução por scheduler normal online</td><td>2</td><td>8</td></tr>
+<tr><td>Mensagens pendentes por processo</td><td>100</td><td>1.000</td></tr>
+<tr><td>Memória por processo</td><td>100 MiB</td><td>500 MiB</td></tr>
+</tbody>
+</table>
+<h3>Como interpretar cada tipo</h3>
+<dl>
+<dt><code>atom_table</code> · <code>process_count</code> · <code>port_count</code></dt>
+<dd>Verifique, respectivamente, a criação de átomos a partir de entradas externas, filhos inesperados na árvore de supervisão e sockets ou programas externos que ficaram abertos.</dd>
+<dt><code>run_queue</code></dt>
+<dd>Repita a medição para confirmar se a pressão persiste. A soma considera as filas dos schedulers normais e exclui a fila de dirty CPU.</dd>
+<dt><code>mailbox_growth</code></dt>
+<dd>A fila terminou com pelo menos 100 mensagens e aumentou em pelo menos 10 entre coletas. O critério usa a diferença absoluta, independentemente da taxa por segundo.</dd>
+<dt><code>long_mailbox</code></dt>
+<dd>A fila tem pelo menos 100 mensagens e não atende ao critério de crescimento. Isso inclui filas que diminuíram e medições no modo rápido.</dd>
+<dt><code>large_process</code></dt>
+<dd>O processo usa pelo menos 100 MiB e tem menos de 100 mensagens na fila. Compare a memória ao longo do tempo antes de concluir que há vazamento.</dd>
+</dl>
+<p>Cada processo gera no máximo um achado. A fila define o tipo quando atinge 100 mensagens. A memória ainda pode elevar a gravidade. Por exemplo, uma fila de 150 mensagens com 510 MiB de memória gera um achado de fila crítico.</p>
+</section>
+<section id="relatorio">
+<h2>Como ler o relatório</h2>
+<dl>
+<dt><code>status</code> e <code>finding_count</code></dt>
+<dd>Indicam a maior gravidade observada e o total de achados antes do corte por <code>limit</code>. O valor <code>ok</code> significa que nenhum sinal observado atingiu os limiares.</dd>
+<dt><code>findings</code></dt>
+<dd>Cada item traz tipo, gravidade, evidências e uma ação sugerida. Os críticos precedem os avisos. Dentro de cada gravidade, os sinais da VM vêm antes dos processos. Em cada grupo, vem primeiro o sinal com maior razão entre o valor medido e o limiar de aviso.</dd>
+<dt><code>vm</code></dt>
+<dd>Reúne <code>memory_bytes</code> por categoria, <code>limits</code> com uso e limite de cada recurso, <code>run_queue</code> e <code>schedulers_online</code>. A memória da VM é coletada no início da execução.</dd>
+<dt><code>coverage</code></dt>
+<dd>A ferramenta lista os processos locais uma vez e exclui o próprio chamador. <code>eligible</code> conta os candidatos e <code>sampled</code> conta os processos lidos na coleta final. Alguns podem encerrar durante a execução.</dd>
+</dl>
+<aside>Se <code>coverage.truncated</code> for <code>true</code>, havia mais de 10.000 candidatos e a ferramenta selecionou 10.000 ao acaso. Um processo problemático pode ficar fora da amostra, mesmo quando o relatório indica <code>ok</code>.</aside>
+<p>O diagnóstico não lê mensagens nem o estado de GenServers, não ativa tracing e não força a coleta de lixo. O relatório pode incluir PIDs, nomes registrados, funções em execução, nome do arquivo e linha, rotas no formato método + controller + ação, nomes de exceções e nomes de filas do Oban. Não inclui URLs, parâmetros, SQL nem textos dos logs.</p>
+</section>
+<section id="erros">
+<h2>Erros de chamada</h2>
+<p>O nó aceita apenas uma execução de <code>diagnose</code> por vez. Se receber <code>diagnose is already running; try again shortly</code>, aguarde a chamada em andamento terminar e tente novamente. A segunda chamada não entra em fila.</p>
+<ul>
+<li><code>Expected an object</code> — envie um objeto JSON em <code>arguments</code>.</li>
+<li><code>Expected only quick and limit</code> — remova parâmetros extras.</li>
+<li><code>quick must be a boolean</code> — use <code>true</code> ou <code>false</code> sem aspas.</li>
+<li><code>limit must be an integer from 1 to 50</code> — envie um inteiro nesse intervalo.</li>
+<li><code>diagnose failed: &lt;motivo&gt;</code> — a coleta ou a geração do relatório falhou. Tente de novo; se repetir, verifique os logs da aplicação.</li>
+</ul>
+</section>
+<section id="remetentes">
+<h2>Como descobrir quem envia as mensagens</h2>
+<p><strong>Disponível hoje.</strong> Use <code>evidence.current_function</code> e, quando existir, <code>evidence.location</code> para localizar o consumidor. Procure no código quem chama a API desse processo e confira os pontos de envio, como <code>GenServer.cast/2</code>. Um log emitido pelo consumidor identifica quem registrou o evento. Ele não identifica quem enviou a mensagem.</p>
+<h3>Proposta de implementação com tracing</h3>
+<aside><strong>Recurso pendente.</strong> O <code>diagnose</code> atual aceita apenas <code>quick</code> e <code>limit</code>. Os parâmetros e a permissão abaixo fazem parte da <a href="melhorias-diagnose.md">proposta de evolução</a>.</aside>
+<ol>
+<li><strong>Selecionar o alvo.</strong> Começar com uma coleta comum. Escolher o PID local com fila crescente e verificar se ainda está ativo. Delimitar os produtores candidatos antes de iniciar a captura.</li>
+<li><strong>Autorizar e auditar.</strong> Para <code>deep: true</code>, verificar no servidor a permissão <code>can_intrusive</code> e exigir um <code>reason</code>. Registrar o ator, o motivo, o alvo e as verificações solicitadas. Registrar também as tentativas negadas.</li>
+<li><strong>Medir os envios.</strong> Observar eventos de envio nos produtores selecionados, filtrando pelo destino. Contar por PID de origem sem persistir conteúdo de mensagens. Se a captura cobrir apenas parte dos produtores, indicar essa limitação.</li>
+<li><strong>Encerrar a captura.</strong> Definir limites de duração e de eventos. Desligar apenas a sessão criada pela investigação ao atingir um limite, em caso de erro ou se o cliente desconectar. Registrar a duração real e o motivo do encerramento.</li>
+<li><strong>Validar o resultado.</strong> Em teste, usar dois produtores conhecidos e um destino de controle. Conferir as contagens por origem, a exclusão de outros destinos e a limpeza da sessão. Verificar que a falta de permissão ou de motivo impede a captura.</li>
+</ol>
+<p>Apresente separadamente os envios observados por segundo e o crescimento líquido da fila. Se o processo recebe 300 mensagens e consome 250 em um segundo, a fila cresce 50. O maior remetente pode estar operando normalmente enquanto o consumidor ficou mais lento.</p>
+</section>
+</main>
+<footer><a href="#inicio">Voltar ao início</a> · Implementação em <a href="../lib/cortex_ex/diagnostics.ex">diagnostics.ex</a>, <a href="../lib/cortex_ex/diagnostics/conclusions.ex">diagnostics/conclusions.ex</a> e <a href="../lib/cortex_ex/mcp/tools/diagnose.ex">diagnose.ex</a></footer>
+</body>
+</html>
