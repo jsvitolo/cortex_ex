@@ -1,20 +1,25 @@
 # Melhorias: diagnóstico de produção no cortex_ex
 
-Proposta de evolução do `diagnose` (branch `feat/diagnose`) e do controle de
-acesso do cortex_ex. O objetivo é que o cortex_ex diagnostique problemas de
+Proposta de evolução do `diagnose` e do controle de acesso do cortex_ex. O objetivo é que o cortex_ex diagnostique problemas de
 produção melhor que o otp_debug_mcp, mantendo a linha do
 projeto: permissões definidas pelo admin, checadas no servidor, e auditoria
 centralizada no banco da aplicação.
 
 ## Ponto de partida
 
-O `diagnose` atual (cerca de 250 linhas em `lib/cortex_ex/diagnostics.ex` e
+O `diagnose` atual (cerca de 500 linhas em `lib/cortex_ex/diagnostics.ex`,
+`lib/cortex_ex/diagnostics/conclusions.ex` e
 `lib/cortex_ex/mcp/tools/diagnose.ex`) responde "tem algo óbvio errado neste
-node agora?". Ele só lê o node e verifica:
+node agora, e o que a aplicação sentiu no mesmo período?". Ele só lê o node e
+verifica:
 
-- mailboxes longas ou crescendo e processos com muita memória;
+- mailboxes longas ou crescendo e processos com muita memória, com o arquivo e
+  a linha em que o processo estava;
 - tabelas de átomos, processos e ports perto do limite;
 - pressão nos schedulers pelo run queue (sem a fila dos dirty CPU).
+
+Quando há achados, `conclusions` os coloca lado a lado com requests, erros,
+telemetria, logs e filas do Oban do último minuto (melhoria 1, já feita).
 
 O otp_debug_mcp tem 21 verificações e conclusões que juntam os achados, chegando
 à linha do código e a quem manda as mensagens. A comparação:
@@ -22,6 +27,7 @@ O otp_debug_mcp tem 21 verificações e conclusões que juntam os achados, chega
 | | otp_debug_mcp | cortex_ex |
 |---|---|---|
 | Profundidade na BEAM | 21 verificações, conclusões | 5 tipos de achado |
+| Conclusões | juntam achados da BEAM | cruzam achados da BEAM com a aplicação |
 | Contexto da aplicação | nenhum | requests, erros, logs, telemetria, Ecto, Oban, LiveView, PubSub |
 | Quem decide o acesso | a própria pessoa que investiga, num diálogo no cliente | o admin, por pessoa, checado no servidor |
 | "Só leitura" | variável de ambiente global | permissão por pessoa (`member`, `can_write`, `admin`) |
@@ -37,6 +43,27 @@ Em ordem de prioridade. Cada uma diz qual permissão exige e o que vai para a
 auditoria.
 
 ### 1. Conclusões que ligam o sintoma na BEAM à causa na aplicação
+
+**Status.** Implementada no PR #3, em `lib/cortex_ex/diagnostics/conclusions.ex`
+e documentada em `docs/diagnose.html`. O que foi feito difere da proposta
+original abaixo em alguns pontos:
+
+- A relação é marcada como `temporal_overlap`: o resultado diz que coincidência
+  no tempo não prova causa, em vez de afirmar uma causa.
+- Os requests são agrupados por método + controller + ação, e não pelo path,
+  que pode ter tokens ou IDs de clientes. Não entram URLs, parâmetros, SQL nem
+  textos dos logs.
+- A janela é fixa: os últimos 60 s comparados com os 60 s anteriores. O
+  resultado não diz "desde quando" o problema começou.
+- Também entram logs de warning ou acima dos PIDs dos achados.
+- Fontes que falham ou estouram o tempo limite (100 ms por fonte, 150 ms no total)
+  aparecem em `unavailable_sources`.
+
+O que ainda falta:
+
+- A correlação usa só os achados que sobram depois do `limit`.
+- O `summary` cita só o primeiro achado e um exemplo de cada fonte.
+- Saber "desde quando" depende do gravador (melhoria 6).
 
 **Problema.** O `diagnose` mostra cada achado separado e para na BEAM: "a
 mailbox do processo X está crescendo". Quem investiga ainda precisa descobrir
@@ -223,15 +250,15 @@ resultado aponta esse node.
 
 ## Ordem sugerida
 
-1. **Melhorias 1 e 2:** onde o cortex_ex passa o otp_debug_mcp no que mais
-   importa para quem investiga, sem mexer em permissões.
+1. **Melhoria 2:** com a melhoria 1 já feita, é onde o cortex_ex mais avança
+   sobre o otp_debug_mcp para quem investiga, sem mexer em permissões.
 2. **Melhoria 3:** fecha a lacuna de segurança que existe hoje, e é pequena.
 3. **Melhorias 4 e 5:** onde a linha de permissões e auditoria vira diferencial.
 4. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
 
-## Pendências da branch atual
+## Pendências do `diagnose`
 
-Antes de começar as melhorias:
+Antes de começar as próximas melhorias:
 
 - Três correções da revisão não têm teste que falhe sem elas: o score de recurso
   em relação ao limite de alerta, a amostra aleatória acima de 10.000 processos
