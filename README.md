@@ -207,16 +207,23 @@ tracing or forces garbage collection.
 | Signal | Warning | Critical |
 |---|---:|---:|
 | Atoms, processes or ports as a share of their VM limit | 80% | 95% |
-| Run queue per online scheduler | 2 | 8 |
+| Run queue per online scheduler (normal schedulers only) | 2 | 8 |
 | Messages queued per process | 100 | 1,000 |
 | Memory per process | 100 MiB | 500 MiB |
 
-The report includes VM memory by category, resource usage, and findings
-with evidence and a suggested next step. `limit` accepts 1–50 and defaults
-to 10. `finding_count` and `status` reflect all findings before limiting output.
+A mailbox is reported as growing only when its queue grows by at least 10
+messages between samples.
 
-The tool lists local PIDs once and inspects the first 10,000 excluding the
-caller. Check `coverage.truncated` and `coverage.sampled` for partial coverage.
+The report includes VM memory by category, resource usage, and findings
+with evidence and a suggested next step. Findings are ranked critical first,
+then by how far each exceeds its warning threshold. `limit` accepts 1–50 and
+defaults to 10. `finding_count` and `status` reflect all findings before
+limiting output. Only one `diagnose` call runs per node at a time; a
+concurrent call returns an error instead of waiting.
+
+The tool lists local PIDs once and inspects all of them, excluding the caller,
+or a random sample of 10,000 when there are more. Check `coverage.truncated`
+and `coverage.sampled` for partial coverage.
 Processes that exit before inspection are skipped. An `ok` status means no
 threshold was reached in the sample. Repeat measurements to distinguish
 short bursts from sustained pressure.

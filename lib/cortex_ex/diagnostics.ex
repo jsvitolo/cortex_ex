@@ -3,6 +3,10 @@ defmodule CortexEx.Diagnostics do
 
   @max_processes 10_000
   @mib 1024 * 1024
+  # A queue must grow by at least this many messages between samples to count as growth.
+  @min_queue_growth 10
+  @process_types [:mailbox_growth, :long_mailbox, :large_process]
+  @memory_step "Compare memory with process_info over time before assuming a leak."
   @limits [
     {:atom_table, :atom_count, :atom_limit, "Check for unbounded atom creation from input."},
     {:process_count, :process_count, :process_limit,
@@ -13,7 +17,9 @@ defmodule CortexEx.Diagnostics do
   def run(quick, limit) do
     memory = :erlang.memory() |> Map.new()
     pids = Process.list() |> List.delete(self())
-    sample = Enum.take(pids, @max_processes)
+    # Random sample so large nodes don't always skip the newest processes.
+    sample =
+      if length(pids) > @max_processes, do: Enum.take_random(pids, @max_processes), else: pids
 
     before =
       unless quick do
@@ -34,7 +40,8 @@ defmodule CortexEx.Diagnostics do
     vm = %{
       memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
       schedulers_online: :erlang.system_info(:schedulers_online),
-      run_queue: :erlang.statistics(:run_queue),
+      # Normal schedulers only; dirty run queues are not divided by schedulers_online.
+      run_queue: Enum.sum(:erlang.statistics(:run_queue_lengths)),
       limits:
         Map.new(@limits, fn {name, count, max, _} ->
           {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
@@ -61,7 +68,8 @@ defmodule CortexEx.Diagnostics do
       for {name, _, _, action} <- @limits,
           %{used: used, limit: max} = usage = Map.fetch!(vm.limits, name),
           used * 100 >= max * 80 do
-        finding(name, used * 100 >= max * 95, usage, action, used / max)
+        # Score relative to the warning threshold, like run queue and process findings.
+        finding(name, used * 100 >= max * 95, usage, action, used / (max * 0.8))
       end
 
     schedulers =
@@ -87,7 +95,13 @@ defmodule CortexEx.Diagnostics do
 
     findings =
       (resources ++ schedulers ++ processes)
-      |> Enum.sort_by(fn {score, item} -> {item.severity == :critical, score} end, :desc)
+      # Within a severity, VM-wide findings (limits, run queue) outrank single processes.
+      |> Enum.sort_by(
+        fn {score, item} ->
+          {item.severity == :critical, item.type not in @process_types, score}
+        end,
+        :desc
+      )
       |> Enum.map(&elem(&1, 1))
 
     %{
@@ -132,7 +146,7 @@ defmodule CortexEx.Diagnostics do
 
     {type, action} =
       cond do
-        queue >= 100 and Map.get(evidence, :queue_delta, 0) > 0 ->
+        queue >= 100 and Map.get(evidence, :queue_delta, 0) >= @min_queue_growth ->
           {:mailbox_growth,
            "Queue grew during sampling. Check producers and slow callbacks with process_info."}
 
@@ -141,8 +155,13 @@ defmodule CortexEx.Diagnostics do
            "Check process_info for blocked work and repeat to see if the queue drains."}
 
         true ->
-          {:large_process, "Compare memory with process_info over time before assuming a leak."}
+          {:large_process, @memory_step}
       end
+
+    action =
+      if type != :large_process and memory >= 100 * @mib,
+        do: "#{action} Memory is also high: #{@memory_step}",
+        else: action
 
     finding(
       type,

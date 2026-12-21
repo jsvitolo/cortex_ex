@@ -96,6 +96,61 @@ defmodule CortexEx.DiagnoseTest do
              Diagnostics.report(@vm, %{self() => @info}, %{self() => initial}, 10)
   end
 
+  test "critical resource exhaustion outranks a critical mailbox when output is capped" do
+    vm = put_in(@vm, [:limits, :atom_table, :used], 96)
+    current = %{@info | message_queue_len: 1000}
+
+    assert %{finding_count: 2, findings: [%{type: :atom_table, severity: :critical}]} =
+             Diagnostics.report(vm, %{self() => current}, nil, 1)
+  end
+
+  test "resource warnings outrank a mailbox that just reached its warning threshold" do
+    vm = put_in(@vm, [:limits, :process_count, :used], 94)
+
+    assert %{findings: [%{type: :process_count}, %{type: :long_mailbox}]} =
+             Diagnostics.report(vm, %{self() => @info}, nil, 10)
+  end
+
+  test "a small queue increase is not classified as growth" do
+    initial = %{@info | at: 750, message_queue_len: 95}
+
+    assert %{findings: [%{type: :long_mailbox, evidence: %{queue_delta: 5}}]} =
+             Diagnostics.report(@vm, %{self() => @info}, %{self() => initial}, 10)
+  end
+
+  test "a long mailbox in a large process also points at memory" do
+    current = %{@info | memory: 200 * 1024 * 1024}
+
+    assert %{findings: [%{type: :long_mailbox, next_step: step}]} =
+             Diagnostics.report(@vm, %{self() => current}, nil, 10)
+
+    assert step =~ "Memory is also high"
+  end
+
+  test "a concurrent call fails fast instead of scanning again" do
+    test_pid = self()
+
+    holder =
+      spawn(fn ->
+        :global.trans(
+          {CortexEx.MCP.Tools.Diagnose, self()},
+          fn ->
+            send(test_pid, :locked)
+            receive do: (:release -> :ok)
+          end,
+          [node()],
+          0
+        )
+      end)
+
+    assert_receive :locked
+
+    assert {:error, "diagnose is already running" <> _} =
+             Tools.call("diagnose", %{"quick" => true})
+
+    send(holder, :release)
+  end
+
   test "large processes are flagged without asserting a leak" do
     current = %{@info | memory: 100 * 1024 * 1024, message_queue_len: 0}
 

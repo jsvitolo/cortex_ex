@@ -39,9 +39,24 @@ defmodule CortexEx.MCP.Tools.Diagnose do
       Map.keys(args) -- ["quick", "limit"] != [] -> {:error, "Expected only quick and limit"}
       not is_boolean(quick) -> {:error, "quick must be a boolean"}
       limit not in 1..50 -> {:error, "limit must be an integer from 1 to 50"}
-      true -> Jason.encode(Diagnostics.run(quick, limit))
+      true -> run_exclusive(quick, limit)
     end
   end
 
   def diagnose(_), do: {:error, "Expected an object"}
+
+  # Only one diagnose runs per node at a time; concurrent calls fail fast
+  # instead of queuing more full process scans.
+  defp run_exclusive(quick, limit) do
+    case :global.trans({__MODULE__, self()}, fn -> run(quick, limit) end, [node()], 0) do
+      :aborted -> {:error, "diagnose is already running; try again shortly"}
+      result -> result
+    end
+  end
+
+  defp run(quick, limit) do
+    {:ok, Jason.encode!(Diagnostics.run(quick, limit))}
+  rescue
+    e -> {:error, "diagnose failed: #{Exception.message(e)}"}
+  end
 end
