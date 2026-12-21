@@ -152,6 +152,12 @@ end</pre>
 <tr><td>Fila de execução por scheduler normal online</td><td>2</td><td>8</td></tr>
 <tr><td>Mensagens pendentes por processo</td><td>100</td><td>1.000</td></tr>
 <tr><td>Memória por processo</td><td>100 MiB</td><td>500 MiB</td></tr>
+<tr><td>Reinícios de um supervisor dentro do período, em relação à intensidade</td><td>metade</td><td>todos</td></tr>
+<tr><td>Memória por tabela ETS</td><td>100 MiB</td><td>500 MiB</td></tr>
+<tr><td>Processos bloqueados em chamada para um mesmo processo</td><td>10</td><td>100</td></tr>
+<tr><td>Processos chamando uns aos outros em ciclo</td><td>—</td><td>qualquer</td></tr>
+<tr><td>Memória reservada pelos alocadores e não usada (com uso abaixo de 50%)</td><td>256 MiB</td><td>—</td></tr>
+<tr><td>Um processo com mais da metade do trabalho da amostra</td><td>50 milhões de reductions/s</td><td>—</td></tr>
 </tbody>
 </table>
 <h3>Como interpretar cada tipo</h3>
@@ -166,8 +172,20 @@ end</pre>
 <dd>A fila tem pelo menos 100 mensagens e não atende ao critério de crescimento. Isso inclui filas que diminuíram e medições no modo rápido.</dd>
 <dt><code>large_process</code></dt>
 <dd>O processo usa pelo menos 100 MiB e tem menos de 100 mensagens na fila. Compare a memória ao longo do tempo antes de concluir que há vazamento.</dd>
+<dt><code>supervisor_restarts</code></dt>
+<dd>Os filhos do supervisor estão caindo. A ferramenta percorre as árvores de supervisão das aplicações (até 1.000 supervisores em 300 ms, pulando os que têm mais de 10.000 filhos) e conta os reinícios dentro do período de cada um. Com o padrão do Elixir (3 reinícios em 5 s), o alerta começa em 2 reinícios e o nível crítico em 3: mais um reinício nesse período faz o supervisor desistir. Procure a causa com <code>get_errors</code> e <code>get_logs</code>.</dd>
+<dt><code>large_ets_table</code></dt>
+<dd>Nome da tabela, dono, número de linhas e memória, e <code>size_delta</code> entre as coletas no modo padrão. O conteúdo da tabela nunca é lido. Verifique se as entradas são apagadas em algum momento.</dd>
+<dt><code>waited_on</code></dt>
+<dd>Muitos processos estão parados em <code>GenServer.call</code> para o mesmo processo. A ferramenta descobre o destino pelo monitor que a chamada cria; quem monitora mais de um processo fica de fora, para não arriscar um palpite. <code>waiting_in_both_samples</code> conta os que já esperavam na primeira coleta.</dd>
+<dt><code>call_deadlock</code></dt>
+<dd>Processos chamando uns aos outros em ciclo: cada chamada fica bloqueada até o tempo limite. No modo padrão, o ciclo precisa aparecer nas duas coletas. Verifique em cada <code>handle_call</code> se há uma chamada de volta para quem chamou.</dd>
+<dt><code>allocator_fragmentation</code></dt>
+<dd>Os alocadores reservaram do sistema operacional muito mais memória do que usam. Compare ao longo do tempo; binários de vida longa e uso intenso de ETS podem impedir a devolução.</dd>
+<dt><code>busy_process</code></dt>
+<dd>Só no modo padrão. Um processo fez mais da metade das reductions da amostra, a pelo menos 50 milhões por segundo. Reductions medem trabalho, não tempo de CPU, então trate como indício e repita a coleta.</dd>
 </dl>
-<p>Cada processo gera no máximo um achado. A fila define o tipo quando atinge 100 mensagens. A memória ainda pode elevar a gravidade. Por exemplo, uma fila de 150 mensagens com 510 MiB de memória gera um achado de fila crítico.</p>
+<p>Cada processo gera no máximo um achado de fila ou memória, mas pode aparecer também em <code>busy_process</code>, <code>waited_on</code> ou <code>call_deadlock</code>. A fila define o tipo quando atinge 100 mensagens. A memória ainda pode elevar a gravidade. Por exemplo, uma fila de 150 mensagens com 510 MiB de memória gera um achado de fila crítico.</p>
 </section>
 <section id="relatorio">
 <h2>Como ler o relatório</h2>
@@ -175,14 +193,16 @@ end</pre>
 <dt><code>status</code> e <code>finding_count</code></dt>
 <dd>Indicam a maior gravidade observada e o total de achados antes do corte por <code>limit</code>. O valor <code>ok</code> significa que nenhum sinal observado atingiu os limiares.</dd>
 <dt><code>findings</code></dt>
-<dd>Cada item traz tipo, gravidade, evidências e uma ação sugerida. Os críticos precedem os avisos. Dentro de cada gravidade, os sinais da VM vêm antes dos processos. Em cada grupo, vem primeiro o sinal com maior razão entre o valor medido e o limiar de aviso.</dd>
+<dd>Cada item traz tipo, gravidade, evidências e uma ação sugerida. Os críticos precedem os avisos. Dentro de cada gravidade, os sinais do nó inteiro ou de um subsistema (limites, fila de execução, fragmentação e reinícios de supervisores) vêm antes dos de um processo ou tabela. Em cada grupo, vem primeiro o sinal com maior razão entre o valor medido e o limiar de aviso.</dd>
 <dt><code>vm</code></dt>
-<dd>Reúne <code>memory_bytes</code> por categoria, <code>limits</code> com uso e limite de cada recurso, <code>run_queue</code> e <code>schedulers_online</code>. A memória da VM é coletada no início da execução.</dd>
+<dd>Reúne <code>memory_bytes</code> por categoria, <code>limits</code> com uso e limite de cada recurso, <code>run_queue</code>, <code>schedulers_online</code> e <code>allocators</code> (memória reservada e usada pelos alocadores). A memória da VM é coletada no início da execução.</dd>
+<dt><code>cpu</code></dt>
+<dd>Só no modo padrão. <code>top_processes</code> lista os cinco processos com mais reductions entre as coletas, com a taxa por segundo e a fração do total.</dd>
 <dt><code>coverage</code></dt>
-<dd>A ferramenta lista os processos locais uma vez e exclui o próprio chamador. <code>eligible</code> conta os candidatos e <code>sampled</code> conta os processos lidos na coleta final. Alguns podem encerrar durante a execução.</dd>
+<dd>A ferramenta lista os processos locais uma vez e exclui o próprio chamador. <code>eligible</code> conta os candidatos e <code>sampled</code> conta os processos lidos na coleta final. Alguns podem encerrar durante a execução. <code>supervisors</code> informa quantos supervisores foram lidos (<code>checked</code>), pulados por tempo, tamanho ou falha (<code>skipped</code>) ou que não guardam histórico de reinícios, como <code>supervisor_bridge</code> (<code>unsupported</code>), e se a varredura foi completa (<code>complete</code>). <code>ets_tables</code> conta as tabelas lidas.</dd>
 </dl>
 <aside>Se <code>coverage.truncated</code> for <code>true</code>, havia mais de 10.000 candidatos e a ferramenta selecionou 10.000 ao acaso. Um processo problemático pode ficar fora da amostra, mesmo quando o relatório indica <code>ok</code>.</aside>
-<p>O diagnóstico não lê mensagens nem o estado de GenServers, não ativa tracing e não força a coleta de lixo. O relatório pode incluir PIDs, nomes registrados, funções em execução, nome do arquivo e linha, rotas no formato método + controller + ação, nomes de exceções e nomes de filas do Oban. Não inclui URLs, parâmetros, SQL nem textos dos logs.</p>
+<p>O diagnóstico não lê mensagens nem o conteúdo de tabelas ETS, não ativa tracing e não força a coleta de lixo. Os únicos processos que recebem chamadas são supervisores, e deles a ferramenta lê só o histórico de reinícios e a contagem de filhos. Um filho declarado como <code>:supervisor</code> que não foi iniciado por <code>:supervisor</code> não recebe chamada. O relatório pode incluir PIDs, nomes registrados, funções em execução, nomes de tabelas ETS, nome do arquivo e linha, rotas no formato método + controller + ação, nomes de exceções e nomes de filas do Oban. Não inclui URLs, parâmetros, SQL nem textos dos logs.</p>
 </section>
 <section id="erros">
 <h2>Erros de chamada</h2>

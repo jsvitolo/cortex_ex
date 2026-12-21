@@ -201,8 +201,11 @@ MCP request returns up to five findings, critical ones first.
 By default the tool waits 250 ms between process samples. For flagged
 processes it reports the observed interval, mailbox growth per second and
 change in reductions. Set `quick` to `true` for a single sample without
-deltas. Neither mode reads message contents or GenServer state, enables
-tracing or forces garbage collection.
+deltas. Neither mode reads message or ETS contents, enables tracing or forces
+garbage collection. Supervisors are the only processes the tool calls: it reads
+their restart history and child counts, and returns nothing else from their
+state. A child declared as `:supervisor` that was not started by `:supervisor`
+gets no calls.
 
 | Signal | Warning | Critical |
 |---|---:|---:|
@@ -210,13 +213,43 @@ tracing or forces garbage collection.
 | Run queue per online scheduler (normal schedulers only) | 2 | 8 |
 | Messages queued per process | 100 | 1,000 |
 | Memory per process | 100 MiB | 500 MiB |
+| Supervisor restarts within its period, against its intensity | half | all |
+| Memory per ETS table | 100 MiB | 500 MiB |
+| Callers blocked in a call to one process | 10 | 100 |
+| Processes calling each other in a cycle | — | any |
+| Allocator memory reserved but unused (and under 50% used) | 256 MiB | — |
+| One process doing more than half of the sampled work | 50M reductions/s | — |
 
 A mailbox is reported as growing only when its queue grows by at least 10
 messages between samples.
 
+Beyond mailboxes, memory and resource limits, the tool checks:
+
+- `supervisor_restarts`: walks the supervision trees of the running
+  applications (up to 1,000 supervisors in 300 ms, skipping any with more than
+  10,000 children) and compares the restarts within each supervisor's period
+  with its intensity. At intensity, one more restart makes it give up.
+- `large_ets_table`: table name, owner, size and memory, with `size_delta`
+  between samples. Never the contents.
+- `waited_on` and `call_deadlock`: processes blocked in a GenServer call are
+  matched to the process they call through the monitor the call sets up.
+  Callers that monitor more than one process are skipped. In the default
+  mode a cycle must be present in both samples.
+- `allocator_fragmentation`: memory the allocators reserved from the OS against
+  what is in use (`vm.allocators`).
+- `busy_process` (default mode only): reductions between samples. Reductions
+  count work, not CPU time, so this is a heuristic. `cpu.top_processes` lists
+  the five busiest processes either way.
+
+`coverage.supervisors` reports how many supervisors were checked, skipped
+(time, size or call failure) or unsupported (such as `supervisor_bridge`), and
+whether the walk was complete. `coverage.ets_tables` counts the tables read.
+
 The report includes VM memory by category, resource usage, and findings
 with evidence and a suggested next step. Critical findings come first.
-Within each severity, VM-wide findings precede individual process findings.
+Within each severity, findings about the whole node or a subsystem (resource
+limits, run queue, allocator fragmentation, supervisor restarts) precede
+findings about one process or table.
 Each group is sorted by how far the signal exceeds its warning threshold
 as a proportion of that threshold. `limit` accepts 1–50 and
 defaults to 10. `finding_count` and `status` reflect all findings before

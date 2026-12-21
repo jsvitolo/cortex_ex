@@ -8,8 +8,10 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         name: "diagnose",
         access: :read,
         description: """
-        Check the local BEAM for resource pressure, scheduler backlog, long mailboxes
-        and large processes. Returns ranked findings, evidence and next steps.
+        Check the local BEAM for resource pressure, scheduler backlog, long mailboxes,
+        large processes and ETS tables, supervisor restart loops, callers blocked on
+        one process, call deadlocks, allocator fragmentation and busy processes.
+        Returns ranked findings, evidence and next steps.
         Correlates findings with recent HTTP latency, errors, slow telemetry events,
         matching process logs and local Oban queue activity when available.
         Temporal overlap alone does not establish causation.
