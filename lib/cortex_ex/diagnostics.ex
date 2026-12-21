@@ -40,8 +40,8 @@ defmodule CortexEx.Diagnostics do
     vm = %{
       memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
       schedulers_online: :erlang.system_info(:schedulers_online),
-      # Normal schedulers only; dirty run queues are not divided by schedulers_online.
-      run_queue: Enum.sum(:erlang.statistics(:run_queue_lengths)),
+      run_queue:
+        normal_run_queue(:erlang.statistics(:run_queue_lengths), :erlang.system_info(:schedulers)),
       limits:
         Map.new(@limits, fn {name, count, max, _} ->
           {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
@@ -55,6 +55,12 @@ defmodule CortexEx.Diagnostics do
     }
 
     report(vm, current, before, limit) |> Map.put(:coverage, coverage)
+  end
+
+  # The dirty CPU queue follows all normal queues, including those of offline schedulers.
+  @doc false
+  def normal_run_queue(lengths, scheduler_count) do
+    lengths |> Enum.take(scheduler_count) |> Enum.sum()
   end
 
   defp collect(pids, fields) do

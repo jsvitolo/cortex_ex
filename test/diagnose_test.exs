@@ -4,6 +4,11 @@ defmodule CortexEx.DiagnoseTest do
   alias CortexEx.Diagnostics
   alias CortexEx.MCP.{Server, Tools}
 
+  test "dirty CPU backlog does not trigger a normal scheduler alert" do
+    assert Diagnostics.normal_run_queue([1, 2, 0, 3, 100], 4) == 6
+    assert Diagnostics.normal_run_queue([1, 2, 0, 3], 4) == 6
+  end
+
   @vm %{
     schedulers_online: 4,
     run_queue: 0,

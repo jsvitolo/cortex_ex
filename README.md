@@ -215,8 +215,10 @@ A mailbox is reported as growing only when its queue grows by at least 10
 messages between samples.
 
 The report includes VM memory by category, resource usage, and findings
-with evidence and a suggested next step. Findings are ranked critical first,
-then by how far each exceeds its warning threshold. `limit` accepts 1–50 and
+with evidence and a suggested next step. Critical findings come first.
+Within each severity, VM-wide findings precede individual process findings.
+Each group is sorted by how far the signal exceeds its warning threshold
+as a proportion of that threshold. `limit` accepts 1–50 and
 defaults to 10. `finding_count` and `status` reflect all findings before
 limiting output. Only one `diagnose` call runs per node at a time; a
 concurrent call returns an error instead of waiting.
