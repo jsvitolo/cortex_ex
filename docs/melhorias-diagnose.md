@@ -7,8 +7,8 @@ centralizada no banco da aplicação.
 
 ## Ponto de partida
 
-O `diagnose` atual (cerca de 500 linhas em `lib/cortex_ex/diagnostics.ex`,
-`lib/cortex_ex/diagnostics/conclusions.ex` e
+O `diagnose` atual (cerca de 1.000 linhas em `lib/cortex_ex/diagnostics.ex`,
+nos módulos de `lib/cortex_ex/diagnostics/` e em
 `lib/cortex_ex/mcp/tools/diagnose.ex`) responde "tem algo óbvio errado neste
 node agora, e o que a aplicação sentiu no mesmo período?". Ele só lê o node e
 verifica:
@@ -16,7 +16,10 @@ verifica:
 - mailboxes longas ou crescendo e processos com muita memória, com o arquivo e
   a linha em que o processo estava;
 - tabelas de átomos, processos e ports perto do limite;
-- pressão nos schedulers pelo run queue (sem a fila dos dirty CPU).
+- pressão nos schedulers pelo run queue (sem a fila dos dirty CPU);
+- reinícios de supervisores, tabelas ETS grandes, processos esperando outros e
+  chamadas em ciclo, fragmentação dos alocadores e processos muito ocupados
+  (melhoria 2, na branch `feat/diagnose-checks`).
 
 Quando há achados, `conclusions` os coloca lado a lado com requests, erros,
 telemetria, logs e filas do Oban do último minuto (melhoria 1, já feita).
@@ -26,7 +29,7 @@ O otp_debug_mcp tem 21 verificações e conclusões que juntam os achados, chega
 
 | | otp_debug_mcp | cortex_ex |
 |---|---|---|
-| Profundidade na BEAM | 21 verificações, conclusões | 5 tipos de achado |
+| Profundidade na BEAM | 21 verificações, conclusões | 11 tipos de achado |
 | Conclusões | juntam achados da BEAM | cruzam achados da BEAM com a aplicação |
 | Contexto da aplicação | nenhum | requests, erros, logs, telemetria, Ecto, Oban, LiveView, PubSub |
 | Quem decide o acesso | a própria pessoa que investiga, num diálogo no cliente | o admin, por pessoa, checado no servidor |
@@ -99,6 +102,23 @@ o `diagnose` devolve uma conclusão que cita os três; sem requests ou erros
 relacionados, devolve só o achado da BEAM.
 
 ### 2. Mais verificações, todas sem alterar o node
+
+**Status.** Implementada na branch `feat/diagnose-checks`, em
+`lib/cortex_ex/diagnostics/` (`supervisors.ex`, `calls.ex`, `ets.ex`,
+`allocators.ex`) e no `busy_process` de `diagnostics.ex`. Diferenças em relação
+à proposta abaixo:
+
+- **Reinícios de supervisores:** sem o motivo da última saída, que não fica
+  guardado no supervisor. O achado manda procurar em `get_errors` e `get_logs`.
+  Só processos iniciados por `:supervisor` recebem chamadas: um filho declarado
+  como `:supervisor` que não é um supervisor de verdade poderia cair com uma
+  chamada que não conhece.
+- **Processos esperando outros:** o destino vem do monitor que a chamada cria,
+  e não do stacktrace, que não traz o processo chamado. Quem monitora mais de
+  um processo fica de fora. Além de `waited_on`, há `call_deadlock` para
+  chamadas em ciclo.
+- **Uso de CPU:** reductions medem trabalho, não tempo de CPU. `busy_process` é
+  um indício e só aparece no modo padrão.
 
 **Problema.** Problemas comuns de produção não aparecem no `diagnose` atual.
 
@@ -250,11 +270,10 @@ resultado aponta esse node.
 
 ## Ordem sugerida
 
-1. **Melhoria 2:** com a melhoria 1 já feita, é onde o cortex_ex mais avança
-   sobre o otp_debug_mcp para quem investiga, sem mexer em permissões.
-2. **Melhoria 3:** fecha a lacuna de segurança que existe hoje, e é pequena.
-3. **Melhorias 4 e 5:** onde a linha de permissões e auditoria vira diferencial.
-4. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
+1. **Melhoria 3:** com as melhorias 1 e 2 feitas, fecha a lacuna de segurança
+   que existe hoje, e é pequena.
+2. **Melhorias 4 e 5:** onde a linha de permissões e auditoria vira diferencial.
+3. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
 
 ## Pendências do `diagnose`
 

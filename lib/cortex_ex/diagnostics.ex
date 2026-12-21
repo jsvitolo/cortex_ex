@@ -1,11 +1,25 @@
 defmodule CortexEx.Diagnostics do
   @moduledoc false
 
+  alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Supervisors}
+
   @max_processes 10_000
+  @supervisor_budget_ms 300
+  # A process counts as busy when it does more than half of the sampled work
+  # at this rate or more. Reductions are not CPU time; this is a heuristic.
+  @busy_reductions_per_second 50_000_000
   @mib 1024 * 1024
   # A queue must grow by at least this many messages between samples to count as growth.
   @min_queue_growth 10
-  @process_types [:mailbox_growth, :long_mailbox, :large_process]
+  # Findings about the whole node or a subsystem rank above single processes and tables.
+  @vm_types [
+    :atom_table,
+    :process_count,
+    :port_count,
+    :run_queue,
+    :allocator_fragmentation,
+    :supervisor_restarts
+  ]
   @memory_step "Compare memory with process_info over time before assuming a leak."
   @limits [
     {:atom_table, :atom_count, :atom_limit, "Check for unbounded atom creation from input."},
@@ -21,11 +35,18 @@ defmodule CortexEx.Diagnostics do
     sample =
       if length(pids) > @max_processes, do: Enum.take_random(pids, @max_processes), else: pids
 
-    before =
-      unless quick do
-        initial = collect(sample, [:message_queue_len, :reductions])
+    # Walk the supervisors while the processes are being sampled.
+    supervisors_task = Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
+
+    {before, ets_before, edges_before} =
+      if quick do
+        {nil, nil, nil}
+      else
+        initial = collect(sample, [:message_queue_len, :reductions, :current_function])
+        ets = Ets.collect()
+        edges = Calls.edges(initial)
         Process.sleep(250)
-        initial
+        {initial, ets, edges}
       end
 
     current =
@@ -37,6 +58,16 @@ defmodule CortexEx.Diagnostics do
         :current_location
       ])
 
+    ets_now = Ets.collect()
+    edges_now = Calls.edges(current)
+
+    supervisors =
+      case Task.yield(supervisors_task, @supervisor_budget_ms + 200) ||
+             Task.shutdown(supervisors_task, :brutal_kill) do
+        {:ok, result} -> result
+        _ -> %{supervisors: [], checked: 0, skipped: 0, unsupported: 0, complete: false}
+      end
+
     vm = %{
       memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
       schedulers_online: :erlang.system_info(:schedulers_online),
@@ -45,18 +76,26 @@ defmodule CortexEx.Diagnostics do
       limits:
         Map.new(@limits, fn {name, count, max, _} ->
           {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
-        end)
+        end),
+      allocators: Allocators.collect()
     }
 
     coverage = %{
       eligible: length(pids),
       sampled: map_size(current),
-      truncated: length(pids) > @max_processes
+      truncated: length(pids) > @max_processes,
+      supervisors: Map.take(supervisors, [:checked, :skipped, :unsupported, :complete]),
+      ets_tables: map_size(ets_now)
     }
 
-    report(vm, current, before, limit)
+    extra =
+      Supervisors.findings(supervisors.supervisors) ++
+        Ets.findings(ets_now, ets_before) ++
+        Calls.findings(edges_now, edges_before, current)
+
+    report(vm, current, before, limit, extra)
     |> Map.put(:coverage, coverage)
-    |> CortexEx.Diagnostics.Conclusions.enrich()
+    |> Conclusions.enrich()
   end
 
   # The dirty CPU queue follows all normal queues, including those of offline schedulers.
@@ -71,7 +110,7 @@ defmodule CortexEx.Diagnostics do
     end
   end
 
-  def report(vm, current, before, limit) do
+  def report(vm, current, before, limit, extra \\ []) do
     resources =
       for {name, _, _, action} <- @limits,
           %{used: used, limit: max} = usage = Map.fetch!(vm.limits, name),
@@ -95,18 +134,64 @@ defmodule CortexEx.Diagnostics do
         []
       end
 
+    fragmentation =
+      case vm[:allocators] do
+        %{carriers_bytes: carriers, used_bytes: used}
+        when carriers - used >= 256 * @mib and used * 2 < carriers ->
+          [
+            finding(
+              :allocator_fragmentation,
+              false,
+              %{
+                carriers_bytes: carriers,
+                used_bytes: used,
+                unused_bytes: carriers - used,
+                usage: Float.round(used / carriers, 2)
+              },
+              "The allocators hold memory they are not using. Compare over repeated calls; " <>
+                "long-lived binaries or ETS churn can keep carriers from being released.",
+              (carriers - used) / (256 * @mib)
+            )
+          ]
+
+        _ ->
+          []
+      end
+
     processes =
       for {pid, info} <- current,
           info.message_queue_len >= 100 or info.memory >= 100 * @mib do
         process_finding(pid, info, before && before[pid])
       end
 
+    work = if before, do: reductions(current, before), else: []
+
+    busy =
+      for w <- work,
+          w.delta * 2 > w.total and w.reductions_per_second >= @busy_reductions_per_second do
+        info = current[w.pid]
+
+        finding(
+          :busy_process,
+          false,
+          %{
+            pid: inspect(w.pid),
+            name: name(info),
+            current_function: inspect(current_function(info)),
+            reductions_per_second: w.reductions_per_second,
+            reductions_share: w.share
+          },
+          "One process did most of the node's sampled work. Repeat the sample, then check its current function with process_info.",
+          w.reductions_per_second / @busy_reductions_per_second
+        )
+      end
+
     findings =
-      (resources ++ schedulers ++ processes)
-      # Within a severity, VM-wide findings (limits, run queue) outrank single processes.
+      (resources ++ schedulers ++ fragmentation ++ processes ++ busy ++ extra)
+      # Within a severity, VM-wide findings outrank single processes and tables.
       |> Enum.sort_by(
         fn {score, item} ->
-          {item.severity == :critical, item.type not in @process_types, score}
+          {item.severity == :critical, item.type in @vm_types, score}
         end,
         :desc
       )
@@ -123,7 +208,52 @@ defmodule CortexEx.Diagnostics do
       finding_count: length(findings),
       findings: Enum.take(findings, limit)
     }
+    |> then(fn report ->
+      if before do
+        top =
+          for w <- Enum.take(work, 5) do
+            %{
+              pid: inspect(w.pid),
+              name: name(current[w.pid]),
+              reductions_per_second: w.reductions_per_second,
+              reductions_share: w.share
+            }
+          end
+
+        Map.put(report, :cpu, %{top_processes: top})
+      else
+        report
+      end
+    end)
   end
+
+  # Reductions each process did between the samples, busiest first.
+  defp reductions(current, before) do
+    deltas =
+      for {pid, info} <- current,
+          prev = before[pid],
+          delta = info.reductions - prev.reductions,
+          delta > 0 do
+        {pid, delta, max(info.at - prev.at, 1)}
+      end
+
+    total = deltas |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+
+    deltas
+    |> Enum.sort_by(&elem(&1, 1), :desc)
+    |> Enum.map(fn {pid, delta, elapsed} ->
+      %{
+        pid: pid,
+        delta: delta,
+        total: total,
+        reductions_per_second: div(delta * 1000, elapsed),
+        share: Float.round(delta / total, 2)
+      }
+    end)
+  end
+
+  defp name(%{registered_name: name}) when is_atom(name) and name != [], do: inspect(name)
+  defp name(_), do: nil
 
   defp process_finding(pid, info, previous) do
     queue = info.message_queue_len
@@ -131,7 +261,7 @@ defmodule CortexEx.Diagnostics do
 
     evidence = %{
       pid: inspect(pid),
-      name: if(info.registered_name != [], do: inspect(info.registered_name)),
+      name: name(info),
       current_function: inspect(current_function(info)),
       memory_bytes: memory,
       message_queue_len: queue
@@ -195,10 +325,12 @@ defmodule CortexEx.Diagnostics do
     )
   end
 
-  defp current_function(%{current_location: {mod, fun, arity, _}}), do: {mod, fun, arity}
-  defp current_function(info), do: info.current_function
+  @doc false
+  def current_function(%{current_location: {mod, fun, arity, _}}), do: {mod, fun, arity}
+  def current_function(info), do: info[:current_function]
 
-  defp finding(type, critical, evidence, action, score) do
+  @doc false
+  def finding(type, critical, evidence, action, score) do
     {score,
      %{
        type: type,

@@ -133,7 +133,16 @@ defmodule CortexEx.Diagnostics.Conclusions do
       :used,
       :limit,
       :run_queue,
-      :schedulers_online
+      :schedulers_online,
+      :restarts_in_period,
+      :intensity,
+      :table,
+      :size_delta,
+      :waiting_callers,
+      :cycle,
+      :reductions_per_second,
+      :reductions_share,
+      :unused_bytes
     ])
     |> Map.put(:type, type)
   end
