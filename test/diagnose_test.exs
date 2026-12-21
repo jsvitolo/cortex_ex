@@ -1,0 +1,105 @@
+defmodule CortexEx.DiagnoseTest do
+  use ExUnit.Case
+
+  alias CortexEx.Diagnostics
+  alias CortexEx.MCP.{Server, Tools}
+
+  @vm %{
+    schedulers_online: 4,
+    run_queue: 0,
+    limits: Map.new([:atom_table, :process_count, :port_count], &{&1, %{used: 79, limit: 100}})
+  }
+  @info %{
+    registered_name: [],
+    current_function: {Example, :handle_call, 3},
+    message_queue_len: 100,
+    memory: 1024,
+    reductions: 500,
+    at: 1000
+  }
+
+  test "read-only callers can inspect a real backlog without exposing messages" do
+    assert Enum.any?(Tools.list_for({:member, false}), &(&1.name == "diagnose"))
+    pid = spawn(fn -> Process.sleep(:infinity) end)
+    on_exit(fn -> Process.exit(pid, :kill) end)
+    for _ <- 1..1000, do: send(pid, "secret-message-payload")
+
+    assert {:ok, json} = Tools.call("diagnose", %{"quick" => true}, {:member, false})
+    refute json =~ "secret-message-payload"
+    report = Jason.decode!(json)
+    assert report["mode"] == "quick"
+    assert report["status"] == "critical"
+    assert report["coverage"]["sampled"] > 0
+    assert report["vm"]["memory_bytes"]["total"] > 0
+    finding = Enum.find(report["findings"], &(&1["evidence"]["pid"] == inspect(pid)))
+    assert finding["type"] == "long_mailbox"
+    assert finding["evidence"]["message_queue_len"] == 1000
+    refute Map.has_key?(finding["evidence"], "queue_delta")
+  end
+
+  test "MCP defaults to two samples" do
+    response =
+      Server.handle_request(%{
+        "method" => "tools/call",
+        "id" => 1,
+        "params" => %{"name" => "diagnose"}
+      })
+
+    assert [%{"text" => json}] = response["result"]["content"]
+    assert Jason.decode!(json)["mode"] == "sampled"
+  end
+
+  test "invalid arguments fail before collection" do
+    for args <- [
+          nil,
+          %{"quick" => 0},
+          %{"limit" => 0},
+          %{"limit" => 51},
+          %{"limit" => 1.5},
+          %{"trace" => true}
+        ] do
+      assert {:error, reason} = Tools.call("diagnose", args)
+      assert is_binary(reason)
+    end
+  end
+
+  test "healthy samples, including processes that exited, produce no findings" do
+    assert %{status: :ok, findings: []} = Diagnostics.report(@vm, %{}, %{self() => @info}, 10)
+  end
+
+  test "critical resource limits outrank warnings even when output is capped" do
+    vm =
+      %{@vm | run_queue: 8}
+      |> put_in([:limits, :atom_table, :used], 95)
+      |> put_in([:limits, :port_count, :used], 80)
+
+    assert %{status: :critical, finding_count: 3, findings: [%{type: :atom_table}]} =
+             Diagnostics.report(vm, %{}, nil, 1)
+  end
+
+  test "one finding correlates queue growth, memory and reductions for a PID" do
+    initial = %{@info | at: 750, message_queue_len: 50, reductions: 200}
+    current = %{@info | memory: 500 * 1024 * 1024}
+
+    assert %{findings: [%{severity: :critical, type: :mailbox_growth, evidence: evidence}]} =
+             Diagnostics.report(@vm, %{self() => current}, %{self() => initial}, 10)
+
+    assert evidence.growth_per_second == 200.0
+    assert evidence.reductions_delta == 300
+    assert evidence.queue_delta == 50
+  end
+
+  test "a draining queue is not classified as growing" do
+    initial = %{@info | at: 500, message_queue_len: 200}
+
+    assert %{status: :warning, findings: [%{type: :long_mailbox, evidence: %{queue_delta: -100}}]} =
+             Diagnostics.report(@vm, %{self() => @info}, %{self() => initial}, 10)
+  end
+
+  test "large processes are flagged without asserting a leak" do
+    current = %{@info | memory: 100 * 1024 * 1024, message_queue_len: 0}
+
+    assert %{status: :warning, findings: [%{type: :large_process}]} =
+             Diagnostics.report(@vm, %{self() => current}, nil, 10)
+  end
+end

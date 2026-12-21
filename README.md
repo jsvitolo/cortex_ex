@@ -184,6 +184,43 @@ config :cortex_ex, audit: [flush_interval: 2_000, max_buffer: 50, args_limit: 2_
 | set | none | Only config `admins:` have access; everyone else denied |
 | partial | — | Raises at boot |
 
+### BEAM diagnostics
+
+Call `diagnose` with read access to inspect the local node. For example, this
+MCP request returns up to five findings, critical ones first.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {"name": "diagnose", "arguments": {"limit": 5}}
+}
+```
+
+By default the tool waits 250 ms between process samples. For flagged
+processes it reports the observed interval, mailbox growth per second and
+change in reductions. Set `quick` to `true` for a single sample without
+deltas. Neither mode reads message contents or GenServer state, enables
+tracing or forces garbage collection.
+
+| Signal | Warning | Critical |
+|---|---:|---:|
+| Atoms, processes or ports as a share of their VM limit | 80% | 95% |
+| Run queue per online scheduler | 2 | 8 |
+| Messages queued per process | 100 | 1,000 |
+| Memory per process | 100 MiB | 500 MiB |
+
+The report includes VM memory by category, resource usage, and findings
+with evidence and a suggested next step. `limit` accepts 1–50 and defaults
+to 10. `finding_count` and `status` reflect all findings before limiting output.
+
+The tool lists local PIDs once and inspects the first 10,000 excluding the
+caller. Check `coverage.truncated` and `coverage.sampled` for partial coverage.
+Processes that exit before inspection are skipped. An `ok` status means no
+threshold was reached in the sample. Repeat measurements to distinguish
+short bursts from sustained pressure.
+
 ## MCP Configuration
 
 Add to your `.mcp.json`:
