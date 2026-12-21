@@ -46,6 +46,11 @@ defmodule CortexEx.RequestTracker do
   end
 
   @impl true
+  def handle_call(:diagnostic_sample, _from, state) do
+    {:reply, Enum.map(state.requests, &Map.take(&1, [:timestamp, :duration_ms, :endpoint])),
+     state}
+  end
+
   def handle_call({:get_recent, limit}, _from, state) do
     result = Enum.take(state.requests, limit)
     {:reply, result, state}
@@ -86,6 +91,7 @@ defmodule CortexEx.RequestTracker do
       id: generate_id(),
       method: conn.method,
       path: conn.request_path,
+      endpoint: endpoint(conn),
       params: sanitize_params(conn.params),
       query_string: conn.query_string || "",
       status: conn.status,
@@ -94,6 +100,23 @@ defmodule CortexEx.RequestTracker do
       request_id: get_request_id(conn),
       remote_ip: format_remote_ip(conn.remote_ip)
     }
+  end
+
+  # Raw paths may contain tokens, customer IDs or other personal data.
+  defp endpoint(conn) do
+    method =
+      if conn.method in ~w(GET POST PUT PATCH DELETE OPTIONS HEAD CONNECT TRACE),
+        do: conn.method,
+        else: "OTHER"
+
+    case conn.private do
+      %{phoenix_controller: controller, phoenix_action: action}
+      when is_atom(controller) and is_atom(action) ->
+        "#{method} #{inspect(controller)}.#{action}"
+
+      _ ->
+        method
+    end
   end
 
   defp sanitize_params(%Plug.Conn.Unfetched{}), do: %{}

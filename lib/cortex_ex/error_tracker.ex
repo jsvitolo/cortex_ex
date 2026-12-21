@@ -38,7 +38,7 @@ defmodule CortexEx.ErrorTracker do
       filters: []
     })
 
-    {:ok, %{errors: [], max_size: @max_size, handler_id: handler_id}}
+    {:ok, %{errors: [], occurrences: :queue.new(), max_size: @max_size, handler_id: handler_id}}
   end
 
   @impl true
@@ -48,6 +48,10 @@ defmodule CortexEx.ErrorTracker do
   end
 
   @impl true
+  def handle_call(:diagnostic_sample, _from, state) do
+    {:reply, :queue.to_list(state.occurrences), state}
+  end
+
   def handle_call({:get_errors, limit}, _from, state) do
     errors =
       state.errors
@@ -90,12 +94,18 @@ defmodule CortexEx.ErrorTracker do
   end
 
   def handle_call(:clear_errors, _from, state) do
-    {:reply, :ok, %{state | errors: []}}
+    {:reply, :ok, %{state | errors: [], occurrences: :queue.new()}}
   end
 
   @impl true
   def handle_info({:log_event, entry}, state) do
-    {:noreply, add_error(state, entry)}
+    # The public error list collapses repeats and only retains the last timestamp.
+    occurrences = :queue.in(Map.take(entry, [:timestamp, :exception]), state.occurrences)
+
+    occurrences =
+      if :queue.len(occurrences) > @max_size, do: :queue.drop(occurrences), else: occurrences
+
+    {:noreply, add_error(%{state | occurrences: occurrences}, entry)}
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
@@ -255,7 +265,10 @@ defmodule CortexEx.ErrorTracker do
   end
 
   defp safe_inspect_module(nil), do: "unknown"
-  defp safe_inspect_module(mod) when is_atom(mod), do: inspect(mod) |> String.replace("Elixir.", "")
+
+  defp safe_inspect_module(mod) when is_atom(mod),
+    do: inspect(mod) |> String.replace("Elixir.", "")
+
   defp safe_inspect_module(mod), do: to_string(mod)
 
   defp format_mfa_function({_mod, fun, arity}) when is_atom(fun) and is_integer(arity) do

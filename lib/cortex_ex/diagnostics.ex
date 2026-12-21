@@ -34,7 +34,7 @@ defmodule CortexEx.Diagnostics do
         :reductions,
         :memory,
         :registered_name,
-        :current_function
+        :current_location
       ])
 
     vm = %{
@@ -54,7 +54,9 @@ defmodule CortexEx.Diagnostics do
       truncated: length(pids) > @max_processes
     }
 
-    report(vm, current, before, limit) |> Map.put(:coverage, coverage)
+    report(vm, current, before, limit)
+    |> Map.put(:coverage, coverage)
+    |> CortexEx.Diagnostics.Conclusions.enrich()
   end
 
   # The dirty CPU queue follows all normal queues, including those of offline schedulers.
@@ -130,10 +132,25 @@ defmodule CortexEx.Diagnostics do
     evidence = %{
       pid: inspect(pid),
       name: if(info.registered_name != [], do: inspect(info.registered_name)),
-      current_function: inspect(info.current_function),
+      current_function: inspect(current_function(info)),
       memory_bytes: memory,
       message_queue_len: queue
     }
+
+    evidence =
+      case info do
+        %{current_location: {_, _, _, metadata}} ->
+          case {metadata[:file], metadata[:line]} do
+            {file, line} when is_list(file) and is_integer(line) ->
+              Map.put(evidence, :location, %{file: Path.basename(to_string(file)), line: line})
+
+            _ ->
+              evidence
+          end
+
+        _ ->
+          evidence
+      end
 
     evidence =
       if previous do
@@ -177,6 +194,9 @@ defmodule CortexEx.Diagnostics do
       max(queue / 100, memory / (100 * @mib))
     )
   end
+
+  defp current_function(%{current_location: {mod, fun, arity, _}}), do: {mod, fun, arity}
+  defp current_function(info), do: info.current_function
 
   defp finding(type, critical, evidence, action, score) do
     {score,

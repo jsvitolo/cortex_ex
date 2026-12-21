@@ -55,6 +55,15 @@ defmodule CortexEx.LoggerBackend do
   end
 
   @impl true
+  def handle_call(:diagnostic_sample, _from, state) do
+    events =
+      for %{level: level, timestamp: at, pid: pid} <- state.logs,
+          level in [:warning, :error, :critical, :alert, :emergency],
+          do: %{timestamp: at, pid: pid, level: level}
+
+    {:reply, events, state}
+  end
+
   def handle_call({:get_logs, opts}, _from, state) do
     result =
       state.logs
@@ -177,7 +186,19 @@ defmodule CortexEx.LoggerBackend do
 
   defp extract_metadata(meta) do
     meta
-    |> Map.drop([:time, :mfa, :file, :line, :pid, :gl, :request_id, :domain, :report_cb, :erl_level, :level])
+    |> Map.drop([
+      :time,
+      :mfa,
+      :file,
+      :line,
+      :pid,
+      :gl,
+      :request_id,
+      :domain,
+      :report_cb,
+      :erl_level,
+      :level
+    ])
     |> Enum.into(%{}, fn
       {k, v} when is_pid(v) -> {k, inspect(v)}
       {k, v} when is_port(v) -> {k, inspect(v)}
