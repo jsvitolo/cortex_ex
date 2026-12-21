@@ -1,0 +1,242 @@
+# Melhorias: diagnóstico de produção no cortex_ex
+
+Proposta de evolução do `diagnose` (branch `feat/diagnose`) e do controle de
+acesso do cortex_ex. O objetivo é que o cortex_ex diagnostique problemas de
+produção melhor que o otp_debug_mcp, mantendo a linha do
+projeto: permissões definidas pelo admin, checadas no servidor, e auditoria
+centralizada no banco da aplicação.
+
+## Ponto de partida
+
+O `diagnose` atual (cerca de 250 linhas em `lib/cortex_ex/diagnostics.ex` e
+`lib/cortex_ex/mcp/tools/diagnose.ex`) responde "tem algo óbvio errado neste
+node agora?". Ele só lê o node e verifica:
+
+- mailboxes longas ou crescendo e processos com muita memória;
+- tabelas de átomos, processos e ports perto do limite;
+- pressão nos schedulers pelo run queue (sem a fila dos dirty CPU).
+
+O otp_debug_mcp tem 21 verificações e conclusões que juntam os achados, chegando
+à linha do código e a quem manda as mensagens. A comparação:
+
+| | otp_debug_mcp | cortex_ex |
+|---|---|---|
+| Profundidade na BEAM | 21 verificações, conclusões | 5 tipos de achado |
+| Contexto da aplicação | nenhum | requests, erros, logs, telemetria, Ecto, Oban, LiveView, PubSub |
+| Quem decide o acesso | a própria pessoa que investiga, num diálogo no cliente | o admin, por pessoa, checado no servidor |
+| "Só leitura" | variável de ambiente global | permissão por pessoa (`member`, `can_write`, `admin`) |
+| Auditoria | arquivo JSONL na máquina de quem investiga | tabela `cortex_ex_audit_log` no banco da aplicação |
+| Aplicação com HTTP travado | ainda conecta pela distribuição Erlang | fica sem acesso |
+
+A estratégia não é copiar as 21 verificações. É usar o que só o cortex_ex tem:
+ele roda dentro da aplicação, e tem permissões e auditoria centralizadas.
+
+## Melhorias
+
+Em ordem de prioridade. Cada uma diz qual permissão exige e o que vai para a
+auditoria.
+
+### 1. Conclusões que ligam o sintoma na BEAM à causa na aplicação
+
+**Problema.** O `diagnose` mostra cada achado separado e para na BEAM: "a
+mailbox do processo X está crescendo". Quem investiga ainda precisa descobrir
+qual funcionalidade do produto está sofrendo e desde quando.
+
+**Proposta.** Um módulo `CortexEx.Diagnostics.Conclusions` que recebe os achados
+do `diagnose` e cruza com os dados que o cortex_ex já guarda, na mesma janela de
+tempo:
+
+- `CortexEx.RequestTracker` (últimos 2.000 requests, com `duration_ms` e
+  `timestamp`): rotas cujo tempo de resposta subiu;
+- `CortexEx.ErrorTracker` (últimos 1.000 erros, com frequência por tipo): erros
+  que começaram ou aumentaram;
+- `CortexEx.TelemetryTracker`: queries Ecto lentas (`get_slow_queries/1`) e
+  requests lentos (`get_slow_requests/1`);
+- filas do Oban, quando ele estiver presente.
+
+Cada conclusão descreve o problema uma vez, com os números e as fontes. Exemplo:
+
+> A mailbox de `MyApp.PriceCache` cresce 2.000 mensagens por segundo. Desde
+> 14:02, o p95 de `POST /checkout` foi de 80 ms para 4 s, há 312 erros
+> `DBConnection.ConnectionError` e a query `prices` passou de 900 ms.
+> Fontes: diagnose, requests, errors, slow_queries.
+
+O resultado do `diagnose` passa a ter `conclusions` antes de `findings`.
+
+**Permissão.** `:read`. Usa só dados que o cortex_ex já coleta.
+
+**Auditoria.** Sem mudança.
+
+**Pronto quando.** Com um processo lento e requests e erros simulados no teste,
+o `diagnose` devolve uma conclusão que cita os três; sem requests ou erros
+relacionados, devolve só o achado da BEAM.
+
+### 2. Mais verificações, todas sem alterar o node
+
+**Problema.** Problemas comuns de produção não aparecem no `diagnose` atual.
+
+**Proposta.** Novas verificações dentro do `diagnose`:
+
+- **Reinícios de supervisores:** crash loops e supervisores perto da intensidade
+  máxima de reinícios, com o motivo da última saída.
+- **Memória por categoria e fragmentação:** `:erlang.memory/0` detalhado e
+  `:erlang.system_info({:allocator, ...})` para mostrar memória reservada e não
+  usada.
+- **Uso de CPU por processo:** os processos com mais reductions entre as duas
+  amostras que o `diagnose` já tira.
+- **ETS crescendo:** tabelas grandes ou crescendo entre as amostras (a ferramenta
+  `ets_tables` já lê os dados).
+- **Processos esperando outros:** processos parados em `GenServer.call`, a partir
+  do stacktrace, e o processo mais esperado.
+
+Nenhuma delas força GC, liga tracing ou executa código no node.
+
+**Permissão.** `:read`.
+
+**Auditoria.** Sem mudança.
+
+**Pronto quando.** Cada verificação tem um teste que provoca o problema e outro
+que confirma que um node saudável não gera achado.
+
+### 3. Leituras sensíveis com permissão própria
+
+**Problema.** `genserver_state`, `ets_lookup`, `live_view_assigns` e
+`get_config` são `:read`, mas devolvem dados: podem conter dados de clientes e
+segredos. Hoje, quem pode rodar o `diagnose` também pode ler o estado de
+qualquer processo.
+
+**Proposta.**
+
+- Novo nível de acesso `:read_data` para ferramentas que devolvem dados, e não
+  só metadados. `:read` fica para metadados (o `diagnose` nunca lê o conteúdo de
+  mensagens).
+- Nova flag por pessoa, `can_read_data`, editável na tela de admin.
+- Ocultar nas respostas campos com nomes como `password`, `token`, `secret` e
+  `key`, configurável por `config :cortex_ex, redact: [...]`.
+
+**Permissão.** Nova: `:read_data`.
+
+**Auditoria.** Mudanças de `can_read_data` ficam registradas como
+`permission_changed`, como `can_write` hoje.
+
+**Pronto quando.** Um `member` sem `can_read_data` não vê essas ferramentas em
+`tools/list` e recebe `denied` em `tools/call`.
+
+### 4. Verificações que alteram o node, com permissão separada e motivo
+
+**Problema.** As verificações mais fortes do otp_debug_mcp alteram o node:
+forçar GC (vazamento de binários), ligar microstate accounting (uso real de
+CPU) e tracing (quem manda mensagens para um processo). No otp_debug_mcp, quem
+autoriza é a própria pessoa que investiga.
+
+**Proposta.**
+
+- Novo nível de acesso `:intrusive`, com a flag por pessoa `can_intrusive`, dada
+  pelo admin.
+- O `diagnose` ganha a opção `deep: true`, que roda essas verificações. Ela
+  exige o argumento `reason`, com o motivo.
+- Cada verificação tem limite de tempo (tracing por poucos segundos, com limite
+  de mensagens) e desliga sozinha.
+
+**Permissão.** Nova: `:intrusive`.
+
+**Auditoria.** O `reason` e a lista do que foi ligado no node vão para
+`metadata` da entrada de auditoria.
+
+**Pronto quando.** `deep: true` sem `can_intrusive` é negado e registrado como
+`denied`; sem `reason`, devolve erro.
+
+### 5. Acesso temporário de emergência
+
+**Problema.** Dar `can_write` ou `can_intrusive` de forma permanente amplia o
+risco. Num incidente, o SRE de plantão precisa desse acesso por algumas horas.
+
+**Proposta.** Na tela de admin, um admin dá uma permissão a uma pessoa por um
+prazo (por exemplo, 4 horas), com o motivo ou o número do incidente. O acesso
+expira sozinho; `Users.get_permissions/1` passa a considerar a validade.
+
+**Permissão.** Só `admin` concede.
+
+**Auditoria.** Concessão e expiração são registradas como `admin_action`, com o
+prazo e o motivo.
+
+**Pronto quando.** Depois do prazo, a ferramenta some de `tools/list` e a
+chamada é negada, sem ação manual.
+
+### 6. Gravador sempre ligado dentro da aplicação
+
+**Problema.** O `diagnose` vê só o momento da chamada. O `record` do
+otp_debug_mcp só grava a partir de quando alguém o inicia, e normalmente isso é
+depois que o problema começou.
+
+**Proposta.** Um processo opcional, `CortexEx.Recorder`, que tira uma amostra
+leve a cada 10–30 s (memória por categoria, contagem de processos, ports e
+átomos, run queue, maiores mailboxes) e guarda a última hora em memória. O
+`diagnose` compara o momento atual com esse histórico: "a memória de binários
+era 200 MB às 13:00 e agora é 1,4 GB".
+
+Isso também ajuda quando o HTTP trava: a história até o travamento fica
+guardada para quando o endpoint voltar.
+
+**Permissão.** Leitura do histórico: `:read`.
+
+**Auditoria.** Sem mudança. O custo do gravador deve ficar abaixo de 1% de um
+scheduler, e o README deve dizer isso.
+
+**Pronto quando.** Desligado por padrão (`config :cortex_ex, recorder: true`
+liga); com ele ligado, o `diagnose` mostra a evolução dos números.
+
+### 7. A auditoria como linha do tempo do incidente
+
+**Problema.** A auditoria guarda quem chamou, a ferramenta, os argumentos e o
+status, mas não o que foi visto. Depois do incidente, é difícil reconstruir o
+que se sabia em cada momento.
+
+**Proposta.**
+
+- Guardar em `metadata` um resumo do resultado do `diagnose`: `status`, tipos de
+  achado e conclusões (sem dados sensíveis).
+- Um argumento opcional `incident` em todas as ferramentas, gravado na
+  auditoria.
+- Na tela de admin, um filtro por incidente que mostra a sequência de chamadas.
+
+**Permissão.** Ver a auditoria: `admin`.
+
+**Auditoria.** É a própria melhoria.
+
+**Pronto quando.** Filtrando por um incidente, a tela de admin mostra quem
+chamou o quê, quando, e o que o `diagnose` encontrou em cada chamada.
+
+### 8. Diagnóstico do cluster
+
+**Problema.** O `diagnose` só olha o node que recebeu o request.
+
+**Proposta.** Opção `nodes: :all` que roda o `diagnose` em todos os nodes via
+`:erpc`, compara os resultados e aponta o node fora do padrão.
+
+**Permissão.** `:read`; a chamada usa a identidade de quem chamou.
+
+**Auditoria.** A lista de nodes lidos vai para `metadata`.
+
+**Pronto quando.** Em um cluster de teste com um node sobrecarregado, o
+resultado aponta esse node.
+
+## Ordem sugerida
+
+1. **Melhorias 1 e 2:** onde o cortex_ex passa o otp_debug_mcp no que mais
+   importa para quem investiga, sem mexer em permissões.
+2. **Melhoria 3:** fecha a lacuna de segurança que existe hoje, e é pequena.
+3. **Melhorias 4 e 5:** onde a linha de permissões e auditoria vira diferencial.
+4. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
+
+## Pendências da branch atual
+
+Antes de começar as melhorias:
+
+- Três correções da revisão não têm teste que falhe sem elas: o score de recurso
+  em relação ao limite de alerta, a amostra aleatória acima de 10.000 processos
+  e o `rescue` ao gerar o JSON.
+- O `diagnose` não deixa duas execuções ao mesmo tempo, mas um usuário ainda pode
+  chamá-lo várias vezes seguidas. Guardar o último relatório por alguns segundos
+  resolve.
+- O `.tool-versions` não fixa as versões de Elixir e Erlang.
