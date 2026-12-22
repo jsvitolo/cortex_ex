@@ -41,7 +41,7 @@ defmodule CortexEx.RuntimeInspectionTest do
   end
 
   test "intrusive permission is independent of write, including deep diagnosis", %{args: args} do
-    for tool <- ["profile", "trace_calls"] do
+    for tool <- ["profile", "trace_calls", "call_latency"] do
       refute Enum.any?(Tools.list_for(@writer), &(&1.name == tool))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(tool, args, @writer)
     end
@@ -83,6 +83,7 @@ defmodule CortexEx.RuntimeInspectionTest do
           %{"extra" => true}
         ] do
       assert {:error, _} = Tools.call("profile", Map.merge(args, changes))
+      assert {:error, _} = Tools.call("call_latency", Map.merge(args, changes))
     end
 
     for changes <- [%{"module" => "_"}, %{"function" => "_"}, %{"arity" => -1}, %{"limit" => 101}] do
@@ -191,6 +192,7 @@ defmodule CortexEx.RuntimeInspectionTest do
     refute request.("profile", args)["result"]["isError"]
     {:ok, _} = Users.set_can_intrusive(email, false, "admin@example.org")
     assert request.("trace_calls", args)["result"]["isError"]
+    assert request.("call_latency", args)["result"]["isError"]
     Audit.flush()
     records = Memory.audits()
 
@@ -214,6 +216,18 @@ defmodule CortexEx.RuntimeInspectionTest do
                  tool_name: "profile",
                  result_status: "ok",
                  metadata: %{reason: "INC-42", enabled: ["profile"]}
+               },
+               &1
+             )
+           )
+
+    assert Enum.any?(
+             records,
+             &match?(
+               %{
+                 tool_name: "call_latency",
+                 result_status: "denied",
+                 metadata: %{requested: "call_latency", reason: "INC-42"}
                },
                &1
              )

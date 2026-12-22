@@ -106,7 +106,7 @@ defmodule CortexEx.MCP.Server do
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
 
   defp inspection("diagnose", %{"deep" => true}), do: "profile"
-  defp inspection(name, _) when name in ["trace_calls", "profile"], do: name
+  defp inspection(name, _) when name in ["trace_calls", "profile", "call_latency"], do: name
   defp inspection(_, _), do: nil
 
   defp audit(nil, name, arguments, result) do

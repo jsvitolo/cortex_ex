@@ -130,7 +130,7 @@ a permission level. The four access levels are listed below.
 | `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `profile`, `diagnose` with `deep: true` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `call_latency`, `profile`, `diagnose` with `deep: true` | members with `can_intrusive` |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
@@ -351,6 +351,40 @@ Grant `can_intrusive` in the admin UI. Write access alone does not authorize
 these tools, though `project_eval` already allows arbitrary code execution.
 With authentication disabled, requests retain admin access and inspection
 audits use the actor `unauthenticated`.
+
+### GenServer call latency
+
+Use `call_latency` on a live local GenServer identified by `diagnose`.
+It shares the inspection lock, duration limits, audit reason and
+`can_intrusive` permission above. Example MCP `tools/call` parameters follow.
+
+```json
+{"name":"call_latency","arguments":{"pid":"#PID<0.123.0>","duration_ms":1000,"reason":"INC-42"}}
+```
+
+On supported OTP 27+ runtimes, the tool correlates standard GenServer calls
+by caller and reference in an isolated trace session. Each operation reports
+a count and nearest-rank p50, p95 and maximum in microseconds.
+
+- `queue_us` measures the time from the server receive trace event to callback
+  dispatch. A high value suggests work was waiting behind another message.
+- `handling_us` measures dispatch to the server's direct reply, including
+  time blocked on I/O. A caller may already have timed out by then.
+- `peak_in_flight` counts the peak number of observed calls queued or in
+  progress. `completed_busy_pct` is the share of the window spent handling
+  fully observed direct replies. It excludes other work and cannot measure CPU.
+- `without_direct_reply` covers callbacks taking the non-direct reply path,
+  including manual and deferred replies. `incomplete` counts outstanding
+  requests at cutoff. `unmatched_starts` counts dispatches with no matching
+  observed arrival. All three are excluded from percentiles.
+
+Operation labels come from atom requests or the first atom of a tagged
+tuple. Other requests share `<other>`. Request terms pass through the
+temporary worker. Only labels and aggregate metrics leave it. Avoid tracing
+large or high-volume messages. Collection ends after 300 trace events, on
+target exit or at the deadline. Empty results can mean no matching calls.
+The tool depends on private OTP dispatch functions and refuses collection
+if required probes are missing.
 
 ### PostgreSQL diagnostics
 
