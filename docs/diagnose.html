@@ -89,6 +89,7 @@ end</pre>
 <dt><code>limit</code> · inteiro de 1 a 50 · padrão 10</dt>
 <dd>Limita quantos achados aparecem em <code>findings</code>. Reduzir esse valor não diminui o número de processos inspecionados.</dd>
 </dl>
+<p>O nó guarda uma coleta da BEAM por modo durante três segundos. Mudar <code>limit</code> não força outra coleta. Confira <code>cache.hit</code> e <code>cache.age_ms</code> antes de comparar duas medições. O prazo conta a partir da gravação no cache. A cada chamada, a ferramenta atualiza as correlações com os dados da aplicação para os achados retornados.</p>
 </section>
 <section id="exemplo">
 <h2>A fila está crescendo?</h2>

@@ -20,6 +20,7 @@ defmodule CortexEx.Application do
         CortexEx.ErrorTracker,
         CortexEx.RequestTracker,
         CortexEx.TelemetryTracker,
+        CortexEx.Diagnostics.Cache,
         CortexEx.Users.Cache,
         CortexEx.Audit
       ] ++ auth_children()

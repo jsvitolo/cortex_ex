@@ -290,14 +290,10 @@ resultado aponta esse node.
    permissões e auditoria vira diferencial.
 2. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
 
-## Pendências do `diagnose`
+## Estabilização do `diagnose`
 
-Antes de começar as próximas melhorias:
-
-- Três correções da revisão não têm teste que falhe sem elas: o score de recurso
-  em relação ao limite de alerta, a amostra aleatória acima de 10.000 processos
-  e o `rescue` ao gerar o JSON.
-- O `diagnose` não deixa duas execuções ao mesmo tempo, mas um usuário ainda pode
-  chamá-lo várias vezes seguidas. Guardar o último relatório por alguns segundos
-  resolve.
-- O `.tool-versions` não fixa as versões de Elixir e Erlang.
+- Testes cobrem a pontuação relativa ao limite de alerta, a amostra aleatória
+  acima de 10.000 processos e o tratamento de erros ao gerar o JSON.
+- Cada nó reutiliza a coleta da BEAM por três segundos em cada modo. As
+  correlações com a aplicação são recalculadas a cada chamada.
+- O `.tool-versions` fixa Elixir 1.19.2 e Erlang/OTP 28.1.1 para o asdf.
