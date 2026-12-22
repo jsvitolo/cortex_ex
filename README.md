@@ -127,7 +127,7 @@ a permission level. Tools are classified in three levels:
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 
@@ -248,6 +248,7 @@ gets no calls.
 | Memory per process | 100 MiB | 500 MiB |
 | Supervisor restarts within its period, against its intensity | half | all |
 | Memory per ETS table | 100 MiB | 500 MiB |
+| Callers waiting to check out a PostgreSQL connection per pool | 1 | 10 |
 | Callers blocked in a call to one process | 10 | 100 |
 | Processes calling each other in a cycle | — | any |
 | Allocator memory reserved but unused (and under 50% used) | 256 MiB | — |
@@ -310,6 +311,41 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### PostgreSQL diagnostics
+
+With Ecto SQL loaded, the read-only `postgrex` tool discovers running Ecto
+Postgres repos on the local node. Call it with `{}` to list pool names and
+partitions. Each row includes the pool PID, configured size, ready connections
+and waiting checkouts. `diagnose` includes these local metrics under `postgrex`
+and ranks `pool_queue` findings. Neither operation queries the database by default.
+
+- `no_ready_connections` alone cannot distinguish checked-out connections from
+  reconnecting ones. Only waiting callers trigger a queue finding.
+- A metrics call that exceeds 150 ms or lacks DBConnection pool support
+  returns `unavailable`. Each scan checks up to 32 pools concurrently and
+  reports the number omitted. Use `repo` to narrow the scan.
+- The tool supports Ecto repos. It does not discover standalone Postgrex connections.
+
+To investigate a queue, use the exact name returned by the tool.
+
+```json
+{"name": "postgrex", "arguments": {"repo": "MyApp.Repo", "server": true}}
+```
+
+This option requires one matching repo. It runs a fixed SELECT against
+`pg_stat_activity` for the current database and role, excluding the diagnostic
+connection. Results can include other services using the same database role.
+It reports up to 50 sessions with open transactions or lock waits, prioritizing
+locks. Flags identify idle transactions, transactions at least 30 seconds old,
+and lock waits with blocking PostgreSQL backend PIDs. These IDs are distinct
+from BEAM process IDs. No query text, arguments or credentials are returned.
+
+The query uses a one-second timeout and does not queue for a connection.
+If the pool is exhausted or the query fails, `server.status` is `unavailable`
+and local metrics remain available. CortexEx uses the host application's
+driver. For integration tests only, set `CORTEX_TEST_POSTGRES_URL` to a
+disposable PostgreSQL database and run `mix test test/postgrex_integration_test.exs`.
 
 ### Flight recorder
 

@@ -1,0 +1,97 @@
+if System.get_env("CORTEX_TEST_POSTGRES_URL") do
+  defmodule CortexEx.PostgrexIntegrationTest do
+    use ExUnit.Case
+    alias CortexEx.MCP.Tools
+
+    defmodule Repo do
+      use Ecto.Repo, otp_app: :cortex_ex, adapter: Ecto.Adapters.Postgres
+    end
+
+    defp start_repo(opts) do
+      start_supervised!(
+        {Repo, [url: System.fetch_env!("CORTEX_TEST_POSTGRES_URL"), log: false] ++ opts}
+      )
+
+      Repo.query!("SELECT 1")
+    end
+
+    defp report(server \\ false) do
+      assert {:ok, json} = Tools.call("postgrex", %{"server" => server, "repo" => inspect(Repo)})
+      refute json =~ "pg_advisory"
+      refute json =~ "postgres://"
+      Jason.decode!(json)
+    end
+
+    defp eventually(fun, n \\ 50)
+    defp eventually(fun, 0), do: assert(fun.())
+
+    defp eventually(fun, n) do
+      if result = fun.() do
+        result
+      else
+        Process.sleep(20)
+        eventually(fun, n - 1)
+      end
+    end
+
+    test "reports each partition of the running repo" do
+      start_repo(pool_count: 2, pool_size: 2)
+      eventually(fn -> Enum.map(report()["pools"], & &1["ready"]) == [2, 2] end)
+    end
+
+    test "a queued checkout is visible in diagnose and the optional query fails fast" do
+      start_repo(pool_size: 1)
+      parent = self()
+
+      owner =
+        Task.async(fn ->
+          Repo.checkout(fn ->
+            send(parent, :holding)
+            receive do: (:release -> :ok)
+          end)
+        end)
+
+      assert_receive :holding, 1000
+      waiter = Task.async(fn -> Repo.query!("SELECT 1") end)
+      eventually(fn -> hd(report()["pools"])["waiting"] == 1 end)
+      CortexEx.Diagnostics.Cache.clear()
+      on_exit(&CortexEx.Diagnostics.Cache.clear/0)
+      assert {:ok, json} = Tools.call("diagnose", %{"quick" => true})
+      assert Enum.any?(Jason.decode!(json)["findings"], &(&1["type"] == "pool_queue"))
+      assert report(true)["server"]["status"] == "unavailable"
+      send(owner.pid, :release)
+      Task.await(owner)
+      Task.await(waiter)
+    end
+
+    test "identifies a real blocking backend, idle transaction and lock waiter" do
+      start_repo(pool_size: 3)
+      parent = self()
+      key = System.unique_integer([:positive])
+      sql = "SELECT pg_backend_pid(), pg_advisory_xact_lock($1)"
+
+      owner =
+        Task.async(fn ->
+          Repo.transaction(fn ->
+            [[pid, _]] = Repo.query!(sql, [key]).rows
+            send(parent, {:holding, pid})
+            receive do: (:release -> :ok)
+          end)
+        end)
+
+      assert_receive {:holding, pid}, 1000
+      waiter = Task.async(fn -> Repo.transaction(fn -> Repo.query!(sql, [key]) end) end)
+
+      eventually(fn ->
+        rows = report(true)["server"]["transactions"] || []
+
+        Enum.any?(rows, &(&1["backend_pid"] == pid and "idle_in_transaction" in &1["flags"])) and
+          Enum.any?(rows, &(pid in &1["blocking_pids"] and "lock_wait" in &1["flags"]))
+      end)
+
+      send(owner.pid, :release)
+      Task.await(owner)
+      Task.await(waiter)
+    end
+  end
+end

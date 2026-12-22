@@ -4,6 +4,7 @@ defmodule CortexEx.MCP.Tools do
   @tool_modules [
     CortexEx.MCP.Tools.Xref,
     CortexEx.MCP.Tools.Ecto,
+    CortexEx.MCP.Tools.Postgrex,
     CortexEx.MCP.Tools.Routes,
     CortexEx.MCP.Tools.Contexts,
     CortexEx.MCP.Tools.Eval,
