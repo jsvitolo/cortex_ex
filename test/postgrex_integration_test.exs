@@ -95,7 +95,13 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
     end
 
     defp assert_recorded_queue(owner, waiter) do
-      recorder = start_supervised!({CortexEx.Recorder, name: __MODULE__.TestRecorder})
+      recorder = CortexEx.Recorder
+
+      on_exit(fn ->
+        Supervisor.terminate_child(CortexEx.Supervisor, recorder)
+        Supervisor.restart_child(CortexEx.Supervisor, recorder)
+      end)
+
       GenServer.call(recorder, :start)
       ref = :gen_server.send_request(recorder, {:wait, 1000})
 
@@ -125,6 +131,17 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       end
 
       GenServer.call(recorder, :stop)
+      reader = {:member, %{write: false, read_data: false}}
+      args = %{"repo" => inspect(Repo), "partition" => 0, "limit" => 4}
+      assert {:ok, json} = Tools.call("history", args, reader)
+
+      assert %{
+               "running" => false,
+               "pool_summary" => [
+                 %{"measured_samples" => 4, "saturated_samples" => 4, "peak_waiting" => 1}
+               ],
+               "trend" => %{"pool_deltas" => [%{"waiting_delta" => 0}]}
+             } = Jason.decode!(json)
     end
 
     test "a second checkout by the same caller cannot inherit a transaction attribution" do

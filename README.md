@@ -445,6 +445,22 @@ trends include queue counts and `observed_ms`, the time between the first
 and last measurements. Conditions between measurements are unknown.
 Use `wait_for_problem` for new alert types and `postgrex` for live callers.
 
+To inspect a specific pool, pass the exact repo name and optionally a
+zero-based partition. Omit `partition` to see all partitions of that repo.
+
+```json
+{"name": "history", "arguments": {"repo": "MyApp.Repo", "partition": 0, "limit": 30}}
+```
+
+The filter applies to the latest `limit` recorded samples, even after recording
+stops. Each entry in `pool_summary` covers one pool PID so a restart starts a
+separate series. Check `measured_samples` and `saturated_samples` for coverage
+and pressure. `peak_waiting`, `peak_at` and `http_p95_ms_at_peak` describe the
+first sample with the highest queue count. HTTP p95 covers the entire node.
+Unavailable or absent measurements stay visible as gaps and do not count as
+zero. An empty summary means the window contains no matching measurements.
+Omitting both filters preserves the full history response.
+
 #### Reading a recorded incident
 
 - `ets_tables` lists the largest tables by memory, excluding the recorder’s own
