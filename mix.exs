@@ -33,6 +33,7 @@ defmodule CortexEx.MixProject do
   defp deps do
     [
       {:plug, "~> 1.14"},
+      {:bandit, "~> 1.0", only: :test},
       {:jason, "~> 1.4"},
       {:joken, "~> 2.6"},
       {:ecto_sql, "~> 3.10", optional: true},

@@ -129,10 +129,10 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `call_latency`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
@@ -313,6 +313,51 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Bandit and Phoenix diagnostics
+
+Use `bandit` with read access. The listener snapshot is current.
+`window_ms` looks back over completed requests retained by RequestTracker
+(default 60,000 ms, range 1–300,000). A missing p95 means no tracked
+requests in that window. Slow groups start at 500 ms. Groups use the HTTP
+method and controller action when available. Raw request paths are excluded.
+
+```json
+{"name":"bandit","arguments":{"window_ms":30000}}
+```
+
+Check `server.listeners[].full_partitions` first. Each Thousand Island
+acceptor has its own connection limit. A single full partition can delay
+clients at 50% overall utilization. `diagnose` flags `http_capacity` as a
+warning when any partition fills and critical when the whole listener fills.
+`capacity_wait` indicates a retry for a slot. An acceptor waiting for a
+client is normal. Idle and busy counts are process-state estimates. A
+waiting WebSocket or HTTP/2 connection can carry ongoing application work.
+
+Listener discovery targets OTP 26+ and Thousand Island 1.x. The Bandit
+label depends on process labels. Check versions and status for partial
+coverage. The scan considers 20,000 processes, 8 listeners, 256 partitions
+per listener and samples up to 256 connection processes per listener.
+Partitions above 1,000 connections are skipped for socket sampling.
+Capacity can be unknown if all partitions exceed that bound. Loaded Phoenix
+endpoints and routers remain available without Bandit. Review
+`phoenix.routers[].possible_shadows` for earlier parameters and globs
+matching later routes. Check host constraints manually. The scan covers
+up to 10 routers, 500 routes each and 20 examples per router.
+
+During traffic, use `bandit_watch` with intrusive access and an audit reason.
+It attaches temporary Telemetry handlers for 50–3,000 ms (default 500)
+and compares listener snapshots before and after the window.
+
+```json
+{"name":"bandit_watch","arguments":{"duration_ms":1000,"reason":"INC-46"}}
+```
+
+Compare `events.possible_refusals` (spawn failures without a specific error)
+with `fd_exhaustion`, `spawn_errors`, `slow_channel_events` and tracked
+request p95. The counters cover the entire node, including other Thousand
+Island servers. Event availability varies by version. A zero count alone
+cannot rule out failures. The observer retains counters only.
 
 ### Telemetry handlers
 
@@ -506,7 +551,7 @@ or requesting a collection. A reason is optional for passive sampling.
 ### Intrusive operations
 
 Grant `can_intrusive` in the admin UI to allow `trace_calls`, `call_latency`,
-`telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
+`bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.
 Write access alone does not authorize these tools, though `project_eval`

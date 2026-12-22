@@ -182,13 +182,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="bandit" data-p="Alta">
 <summary><span class="num">06</span><span class="title"><code>bandit</code><b>Saturação HTTP e saúde do Phoenix</b><span class="question">Por que clientes não conseguem se conectar enquanto as rotas parecem rápidas?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read + intrusive</span><a href="#bandit">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso · read + intrusive</span><a href="diagnose.html#bandit">Guia de uso</a><a href="#bandit">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Comparar capacidade e conexões do Bandit e Thousand Island. Separar conexões ociosas, ocupadas e acceptors bloqueados. Relacionar recusas com rotas lentas, canais e endpoints. Verificar rotas encobertas pela ordem do router.</p></div>
 <div><b>Dependências e cuidados</b><p>Detectar versão e suporte do servidor. Correlacionar eventos de conexão com requests existentes. Usar instrumentação adicional apenas com autorização.</p></div>
 <div><b>Como validar</b><p>Atingir um limite pequeno em ambiente de teste, reproduzir recusas e distinguir uma rota lenta de falta de conexões. Sem Bandit, manter disponível a parte Phoenix.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"bandit","arguments":{"window_ms":1000}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"bandit","arguments":{"window_ms":1000}}</code></pre>
 </div>
 </details>
 <details id="cluster" data-p="Alta">
