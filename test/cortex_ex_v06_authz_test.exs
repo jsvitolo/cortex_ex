@@ -134,13 +134,18 @@ defmodule CortexExV06AuthzTest do
       all = length(Tools.list_all())
 
       # project_eval can read anything, so write access includes data tools.
-      assert Tools.list_for(@writer) == Enum.reject(Tools.list_all(), &(&1.access == :intrusive))
+      assert Tools.list_for(@writer) ==
+               Enum.reject(Tools.list_all(), &(&1.access in [:intrusive, :admin]))
+
       assert length(Tools.list_for(:admin)) == all
       assert Tools.list_for(:denied) == []
     end
 
     test "every tool declares an explicit access level" do
-      assert Enum.all?(Tools.list_all(), &(&1.access in [:read, :read_data, :write, :intrusive]))
+      assert Enum.all?(
+               Tools.list_all(),
+               &(&1.access in [:read, :read_data, :write, :intrusive, :admin])
+             )
     end
 
     test "the data tools are exactly the ones that return application data" do

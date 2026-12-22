@@ -7,7 +7,8 @@ if Code.ensure_loaded?(Ecto.Schema) do
     import Ecto.Query, only: [from: 2]
 
     alias CortexEx.Audit.Entry
-    alias CortexEx.Users.User
+    alias CortexEx.Users.{User, Grant}
+    alias CortexEx.BreakGlass
 
     @impl true
     def list_users do
@@ -77,6 +78,97 @@ if Code.ensure_loaded?(Ecto.Schema) do
       :ok
     rescue
       e -> store_error(e)
+    end
+
+    @impl true
+    def break_glass({:active, email}) do
+      {:ok, repo!().all(active(email, now()))}
+    rescue
+      _ -> {:error, :store_unavailable}
+    end
+
+    def break_glass(command) do
+      repo!().transaction(fn -> execute(command) end)
+    rescue
+      _ -> {:error, :store_unavailable}
+    end
+
+    # Use one clock across nodes even when application clocks drift.
+    defp now do
+      if repo!().__adapter__() == Ecto.Adapters.Postgres do
+        %{rows: [[timestamp]]} = repo!().query!("SELECT clock_timestamp()")
+        timestamp
+      else
+        DateTime.utc_now()
+      end
+    end
+
+    defp active(email, now) do
+      from(g in Grant,
+        where:
+          g.email == ^email and is_nil(g.revoked_at) and g.granted_at <= ^now and
+            g.expires_at > ^now
+      )
+    end
+
+    defp execute(:timeline) do
+      now = now()
+      actions = BreakGlass.actions()
+
+      grants =
+        repo!().all(
+          from(g in Grant,
+            where: is_nil(g.revoked_at) and g.expires_at > ^now,
+            order_by: g.expires_at
+          )
+        )
+
+      events =
+        repo!().all(
+          from(e in Entry, where: e.action in ^actions, order_by: [desc: e.id], limit: 50)
+        )
+
+      BreakGlass.timeline(Enum.map(grants, &Grant.public/1), events, now)
+    end
+
+    defp execute({:grant, attrs, ttl}) do
+      # Serialize concurrent approvals for the same user, including the first.
+      user = repo!().one(from(u in User, where: u.email == ^attrs.email, lock: "FOR UPDATE"))
+      unless match?(%{role: "member"}, user), do: repo!().rollback(:member_required)
+      now = now()
+
+      if repo!().exists?(
+           from(g in active(attrs.email, now), where: g.permission == ^attrs.permission)
+         ),
+         do: repo!().rollback(:already_active)
+
+      g = repo!().insert!(struct!(Grant, BreakGlass.new(attrs, ttl, now)))
+      repo!().insert_all(Entry, [BreakGlass.entry(g, "granted", attrs.approved_by, now)])
+      Grant.public(g)
+    end
+
+    defp execute({:revoke, id, actor}) do
+      grant = repo!().one(from(g in Grant, where: g.id == ^id, lock: "FOR UPDATE"))
+      now = now()
+      unless grant && BreakGlass.active?(grant, now), do: repo!().rollback(:inactive)
+      g = repo!().update!(Ecto.Changeset.change(grant, revoked_by: actor, revoked_at: now))
+      repo!().insert_all(Entry, [BreakGlass.entry(g, "revoked", actor, now)])
+      Grant.public(g)
+    end
+
+    defp execute({:use, email, permission, tool}) do
+      g =
+        repo!().one(
+          from(g in active(email, now()),
+            where: g.permission == ^permission,
+            lock: "FOR UPDATE"
+          )
+        )
+
+      now = now()
+      unless g && BreakGlass.active?(g, now), do: repo!().rollback(:inactive)
+      repo!().insert_all(Entry, [BreakGlass.entry(g, "used", email, now, tool)])
+      :authorized
     end
 
     defp repo! do

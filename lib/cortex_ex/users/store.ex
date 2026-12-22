@@ -26,6 +26,9 @@ defmodule CortexEx.Users.Store do
   @callback insert_audit(entry :: map()) :: :ok | {:error, term()}
   @callback insert_audit_batch(entries :: [map()]) :: :ok | {:error, term()}
 
+  @callback break_glass(term()) :: {:ok, term()} | {:error, atom()}
+  @optional_callbacks break_glass: 1
+
   @spec impl() :: module() | nil
   def impl do
     cond do

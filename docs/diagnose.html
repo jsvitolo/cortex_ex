@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,20 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="break-glass">
+<h2>Como liberar uma investigação por tempo limitado?</h2>
+<p>Aplique a migração <code>CortexEx.Migration.up(version: 4)</code> em uma nova migração do repositório da aplicação. Para vários nós, use o mesmo PostgreSQL. O armazenamento em memória é local e perde as concessões ao reiniciar.</p>
+<p>No painel administrativo, abra <strong>Emergency access</strong>. Selecione um membro e uma única permissão. O prazo aceita de 1 a 60 minutos e o painel sugere 15. O administrador identificado pela sessão aprova a concessão. Não há autoaprovação, escrita temporária nem promoção a administrador por essa ferramenta.</p>
+<pre><code>{"name":"break_glass","arguments":{"action":"grant","email":"plantao@example.org","permission":"intrusive","ttl_minutes":15,"incident":"INC-42","reason":"Medir a latência de chamadas"}}</code></pre>
+<ul>
+<li><code>read_data</code> libera as ferramentas de leitura de dados. <code>intrusive</code> libera inspeções intrusivas. Cada inspeção continua exigindo justificativa própria.</li>
+<li>Informe o incidente com até 64 caracteres e o motivo com até 256. Ambos ficam no histórico. Evite segredos.</li>
+<li>Copie o <code>id</code> retornado. Para consultar as concessões ativas e os últimos 50 eventos de aprovação, uso e revogação, use <code>timeline</code> ou atualize o painel.</li>
+</ul>
+<pre><code>{"name":"break_glass","arguments":{"action":"timeline"}}
+{"name":"break_glass","arguments":{"action":"revoke","grant_id":42}}</code></pre>
+<p>Substitua 42 pelo identificador da concessão. A expiração e a revogação impedem novos usos, preservam permissões permanentes e não interrompem operações já iniciadas. Se o armazenamento não confirmar a permissão ou não conseguir registrar o uso, a autorização temporária é negada.</p>
 </section>
 <section id="sockets">
 <h2>Como distinguir uma fila de envio de um consumidor lento?</h2>

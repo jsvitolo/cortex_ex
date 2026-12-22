@@ -125,19 +125,21 @@ in depth, not a substitute):
 #### 2. Allowlist & permissions
 
 Domain restriction alone is coarse — each email must also be allowlisted, with
-a permission level. The four access levels are listed below.
+a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `trace_port`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `trace_port`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
-use; `tools/call` re-enforces, and a denied call says which access is missing;
-removal or demotion applies on the next request.
+use. `tools/call` checks access again. Permanent membership changes invalidate
+the local cache. Other nodes can retain permanent flags until their cache TTL
+elapses. Temporary grants bypass that cache.
 
 Before returning a term, `genserver_state`, `ets_lookup`, `live_view_assigns`,
 `get_config` and `app_config` replace values stored under credential-looking
@@ -154,19 +156,17 @@ config :cortex_ex,
   admins: ["voce@empresa.com"]   # bootstrap admins from config — lockout-proof
 ```
 
-Migration (tables `cortex_ex_users` and `cortex_ex_audit_log`):
-
-**Upgrading an existing database** — Run the version 3 migration before
-serving traffic. User lookups fail until the column exists. Version 3 adds
-`cortex_ex_users.can_intrusive` with a default of false. It also applies any
-missing earlier migrations. Rolling back this example removes only the new flag.
+**Upgrading an existing database** — Apply migration version 4 to the host
+repository. It adds `cortex_ex_grants` and applies any missing earlier versions,
+including the `can_intrusive` flag from v3. Rolling back v4 drops the grants
+table and preserves permanent permissions and audit history.
 
 ```elixir
-defmodule MyApp.Repo.Migrations.UpgradeCortexExV3 do
+defmodule MyApp.Repo.Migrations.UpgradeCortexExV4 do
   use Ecto.Migration
 
-  def up, do: CortexEx.Migration.up(version: 3)
-  def down, do: CortexEx.Migration.down(version: 3)
+  def up, do: CortexEx.Migration.up(version: 4)
+  def down, do: CortexEx.Migration.down(version: 4)
 end
 ```
 
@@ -200,7 +200,45 @@ config :cortex_ex, admin_email_source: {MyApp.Accounts, :current_email, []}
 The resolved email must itself be a cortex_ex `admin` (config or DB) — others
 see access denied.
 
-#### 4. Audit log
+#### 4. Emergency access
+
+Use **Emergency access** in the admin panel or the `break_glass` MCP tool.
+An identified admin can grant one existing member either `read_data` or
+`intrusive` for 1–60 whole minutes. The panel defaults to 15 minutes.
+Approval uses the authenticated actor. Anonymous MCP requests, self-approval,
+temporary write access and promotion to admin are excluded. Revoke a
+duplicate grant before issuing another for the same permission.
+
+```json
+{"name":"break_glass","arguments":{"action":"grant","email":"oncall@example.org","permission":"intrusive","ttl_minutes":15,"incident":"INC-42","reason":"Measure checkout latency"}}
+```
+
+Record an incident (1–64 characters) and a reason (1–256 characters).
+Both appear in audit history. Omit secrets. Intrusive operations still
+require their own reason. Use the returned `id` as `grant_id` for revocation.
+
+```json
+{"name":"break_glass","arguments":{"action":"timeline"}}
+```
+
+```json
+{"name":"break_glass","arguments":{"action":"revoke","grant_id":42}}
+```
+
+The timeline shows active grants and the latest 50 grant, use and revocation
+events. Expiration is calculated from `expires_at` on access. Refresh the
+panel to update its snapshot. Revocation and expiry block subsequent uses
+of the grant. Already running operations and permanent access are unaffected.
+
+Use a shared PostgreSQL database for multiple nodes. Each node checks the
+store directly, using the database clock. Grant creation and revocation
+commit with their audit entries. Temporary authorization requires a successful
+synchronous usage record before dispatch. The usual tool audit records the
+outcome separately. Storage failures deny temporary access. The in-memory
+store is local and loses grants on restart. Custom stores without the
+optional `break_glass/1` callback provide permanent permissions only.
+
+#### 5. Audit log
 
 Every `tools/call` (actor, tool, truncated args, ok/error/denied) and every
 user-management change is recorded in `cortex_ex_audit_log`. Tool calls are

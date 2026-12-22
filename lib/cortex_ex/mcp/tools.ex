@@ -17,6 +17,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Sockets,
     CortexEx.MCP.Tools.Diagnose,
     CortexEx.MCP.Tools.Cluster,
+    CortexEx.MCP.Tools.BreakGlass,
     CortexEx.MCP.Tools.CrashDump,
     CortexEx.MCP.Tools.Inspection,
     CortexEx.MCP.Tools.Memory,
@@ -51,13 +52,18 @@ defmodule CortexEx.MCP.Tools do
 
   def call(name, arguments, permissions), do: call(name, arguments, permissions, nil)
 
+  # A discovery snapshot is not proof that a temporary grant is still active.
+  def call(name, arguments, {:member, %{permanent: flags}}, identity),
+    do: call(name, arguments, {:member, flags}, identity)
+
   def call(name, arguments, permissions, identity) do
     case Enum.find(list_all(), &(&1.name == name)) do
       nil ->
         {:error, "Unknown tool: #{name}"}
 
       tool ->
-        if allowed?(permissions, tool.access) do
+        if allowed?(permissions, tool.access) or
+             CortexEx.BreakGlass.authorize(permissions, identity, tool.access, name) do
           case tool.callback do
             fun when is_function(fun, 2) -> fun.(arguments, identity)
             fun -> fun.(arguments)
