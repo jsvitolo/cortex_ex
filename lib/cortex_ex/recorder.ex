@@ -9,6 +9,20 @@ defmodule CortexEx.Recorder do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
   end
 
+  # Keep only aggregate counts from explicit inspections, never stacks or PIDs.
+  def note_hot_spots(statuses) do
+    counts = Map.take(statuses, [:active, :waiting, :gc, :exited, :other])
+    GenServer.cast(__MODULE__, {:hot_spots, Map.put(counts, :windows, 1)})
+  end
+
+  @impl true
+  def handle_cast({:hot_spots, _}, %{timer: nil} = state), do: {:noreply, state}
+
+  def handle_cast({:hot_spots, counts}, state) do
+    totals = Map.merge(state.hot_spots, counts, fn _, a, b -> a + b end)
+    {:noreply, %{state | hot_spots: totals}}
+  end
+
   def attach_trend(report) do
     case GenServer.call(__MODULE__, :trend, 100) do
       nil -> report
@@ -44,6 +58,7 @@ defmodule CortexEx.Recorder do
       top: top,
       tables: tables,
       previous: %{},
+      hot_spots: %{},
       consecutive: 0,
       capacity: min(3600, div(minutes * 60_000, interval) + 1),
       timer: nil,
@@ -133,7 +148,14 @@ defmodule CortexEx.Recorder do
       GenServer.reply(from, %{status: :stopped})
     end
 
-    request(:status, %{state | timer: nil, waiters: %{}, previous: %{}, consecutive: 0})
+    request(:status, %{
+      state
+      | timer: nil,
+        waiters: %{},
+        previous: %{},
+        consecutive: 0,
+        hot_spots: %{}
+    })
   end
 
   defp request(:status, state) do
@@ -225,9 +247,17 @@ defmodule CortexEx.Recorder do
       delta: delta,
       ets_deltas: Trends.table_deltas(first, last),
       pool_deltas: Trends.pool_deltas(first, last),
+      hot_spots_delta: hot_spots_delta(first, last),
       trends: last.trends
     }
   end
+
+  # Missing windows carry no evidence of a change in activity.
+  defp hot_spots_delta(%{hot_spots: before}, %{hot_spots: current}) do
+    Map.new(current, fn {key, value} -> {key, value - before[key]} end)
+  end
+
+  defp hot_spots_delta(_, _), do: nil
 
   defp capture(state) do
     start = System.monotonic_time(:millisecond)
@@ -235,6 +265,10 @@ defmodule CortexEx.Recorder do
     recent = recent(state, :ets.last(state.table), state.consecutive, [])
     previous = if recent == [], do: %{}, else: state.previous
     {sample, counters} = collect(state, previous)
+
+    sample =
+      if state.hot_spots == %{}, do: sample, else: Map.put(sample, :hot_spots, state.hot_spots)
+
     trends = Trends.detect(recent ++ [sample])
     alerts = Enum.uniq(sample.alerts ++ Enum.map(trends, & &1.type))
     sample = Map.merge(sample, %{trends: trends, alerts: alerts})
@@ -242,6 +276,7 @@ defmodule CortexEx.Recorder do
     state = %{
       state
       | previous: counters,
+        hot_spots: %{},
         consecutive: min(length(recent) + 1, Trends.window() - 1)
     }
 

@@ -21,6 +21,16 @@ defmodule CortexEx.MCP.Tools.Inspection do
     limit: %{type: "integer", minimum: 1, maximum: 100, default: 20}
   }
 
+  @hot_spots @common
+             |> Map.delete(:pid)
+             |> Map.put(:limit, %{
+               type: "integer",
+               minimum: 1,
+               maximum: 10,
+               default: 5,
+               description: "Maximum processes to sample and entries per ranking"
+             })
+
   def tools do
     [
       %{
@@ -35,6 +45,22 @@ defmodule CortexEx.MCP.Tools.Inspection do
           required: ~w(pid reason module function arity)
         },
         callback: &call(:trace, &1)
+      },
+      %{
+        name: "hot_spots",
+        access: :intrusive,
+        description: """
+        Discover busy local processes by reduction deltas and sample their stacks.
+        Returns own and inclusive active samples, stacks, waiting, GC and coverage.
+        Estimates for the selected processes only, not CPU utilization.
+        """,
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @hot_spots,
+          required: ~w(reason)
+        },
+        callback: &call(:hot_spots, &1)
       },
       %{
         name: "profile",
@@ -59,7 +85,13 @@ defmodule CortexEx.MCP.Tools.Inspection do
   end
 
   def prepare(mode, args) when is_map(args) do
-    props = if mode == :trace, do: Map.merge(@common, @trace), else: @common
+    props =
+      case mode do
+        :trace -> Map.merge(@common, @trace)
+        :hot_spots -> @hot_spots
+        :profile -> @common
+      end
+
     duration = Map.get(args, "duration_ms", 500)
     reason = args["reason"]
 
@@ -72,6 +104,15 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
       duration not in 50..3000 ->
         {:error, "duration_ms must be 50 to 3000"}
+
+      mode == :hot_spots ->
+        limit = Map.get(args, "limit", 5)
+
+        if limit in 1..10 do
+          {:ok, fn -> RuntimeInspection.run(nil, duration, {:hot_spots, limit}) end}
+        else
+          {:error, "limit must be 1 to 10"}
+        end
 
       true ->
         with {:ok, pid} <- target(args["pid"]), {:ok, operation} <- operation(mode, args) do
