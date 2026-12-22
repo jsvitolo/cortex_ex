@@ -14,6 +14,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         Check the local BEAM for resource pressure, scheduler backlog, long mailboxes,
         large processes and ETS tables, supervisor restart loops, callers blocked on
         one process, call deadlocks, allocator fragmentation and busy processes.
+        Checks local Ecto PostgreSQL checkout queues without querying the database.
         Returns ranked findings, evidence and next steps.
         Correlates findings with recent HTTP latency, errors, slow telemetry events,
         matching process logs and local Oban queue activity when available.

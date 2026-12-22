@@ -36,6 +36,7 @@ defmodule CortexEx.MixProject do
       {:jason, "~> 1.4"},
       {:joken, "~> 2.6"},
       {:ecto_sql, "~> 3.10", optional: true},
+      {:postgrex, "~> 0.23.1", only: :test},
       {:oban, "~> 2.0", optional: true},
       {:telemetry, "~> 1.0", optional: true},
       {:phoenix_live_view, "~> 1.0", optional: true},

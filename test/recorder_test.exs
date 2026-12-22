@@ -49,6 +49,11 @@ defmodule CortexEx.RecorderTest do
   test "invalid MCP options are rejected" do
     for {name, args} <- [
           {"history", %{"limit" => 61}},
+          {"history", %{"repo" => " "}},
+          {"history", %{"repo" => nil}},
+          {"history", %{"partition" => 0}},
+          {"history", %{"repo" => "MyApp.Repo", "partition" => -1}},
+          {"history", %{"repo" => "MyApp.Repo", "partition" => 1.5}},
           {"record", %{"action" => "reset"}},
           {"snapshot", %{"id" => nil}},
           {"wait_for_problem", %{"timeout_ms" => 0}},

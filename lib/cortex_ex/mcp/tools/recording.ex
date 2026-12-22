@@ -1,6 +1,7 @@
 defmodule CortexEx.MCP.Tools.Recording do
   @moduledoc false
   alias CortexEx.Recorder
+  alias CortexEx.Recorder.PoolHistory
 
   def tools do
     [
@@ -20,21 +21,33 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "history",
         :read,
-        "Recent samples with trends, ETS table sizes and processes ranked by reductions. Use snapshot for mailbox PIDs.",
-        %{limit: %{type: "integer", minimum: 1, maximum: 60, default: 10}},
+        "Recent samples with trends, PostgreSQL pools, ETS sizes and top processes by reductions. Set repo for pool history, peak queue and HTTP p95 at that sample.",
+        %{
+          limit: %{type: "integer", minimum: 1, maximum: 60, default: 10},
+          repo: %{
+            type: "string",
+            minLength: 1,
+            description: "Exact repo name from postgrex or history"
+          },
+          partition: %{
+            type: "integer",
+            minimum: 0,
+            description: "Optional pool partition. Requires repo."
+          }
+        },
         &history/1
       ),
       tool(
         "snapshot",
         :read,
-        "Read the latest sample or a retained id. Pass from_id to compare metrics and matching ETS tables.",
+        "Read the latest sample or a retained id. Pass from_id to compare metrics, matching ETS tables and PostgreSQL pools.",
         %{id: %{type: "integer", minimum: 1}, from_id: %{type: "integer", minimum: 1}},
         &snapshot/1
       ),
       tool(
         "wait_for_problem",
         :read,
-        "Wait for a new VM, mailbox or sustained growth alert type while recording, including ETS and HTTP p95.",
+        "Wait for a new VM, mailbox, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
         %{timeout_ms: %{type: "integer", minimum: 1, maximum: 30000, default: 15000}},
         &wait/1
       )
@@ -78,7 +91,28 @@ defmodule CortexEx.MCP.Tools.Recording do
 
   defp history(args) do
     limit = Map.get(args, "limit", 10)
-    if limit in 1..60, do: call({:history, limit}), else: {:error, "limit must be 1 to 60"}
+    repo = args["repo"]
+    partition = args["partition"]
+
+    cond do
+      limit not in 1..60 ->
+        {:error, "limit must be 1 to 60"}
+
+      Map.has_key?(args, "repo") and (not is_binary(repo) or String.trim(repo) == "") ->
+        {:error, "repo must be a non-empty string"}
+
+      Map.has_key?(args, "partition") and
+          (is_nil(repo) or not is_integer(partition) or partition < 0) ->
+        {:error, "partition requires repo and a non-negative integer"}
+
+      is_nil(repo) ->
+        call({:history, limit})
+
+      true ->
+        with %{samples: _} = history <- call({:history, limit}) do
+          PoolHistory.filter(history, repo, partition)
+        end
+    end
   end
 
   defp snapshot(args) do

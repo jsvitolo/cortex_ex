@@ -127,7 +127,7 @@ a permission level. Tools are classified in three levels:
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 
@@ -248,6 +248,7 @@ gets no calls.
 | Memory per process | 100 MiB | 500 MiB |
 | Supervisor restarts within its period, against its intensity | half | all |
 | Memory per ETS table | 100 MiB | 500 MiB |
+| Callers waiting to check out a PostgreSQL connection per pool | 1 | 10 |
 | Callers blocked in a call to one process | 10 | 100 |
 | Processes calling each other in a cycle | — | any |
 | Allocator memory reserved but unused (and under 50% used) | 256 MiB | — |
@@ -311,6 +312,78 @@ correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
 
+### PostgreSQL diagnostics
+
+With Ecto SQL loaded, the read-only `postgrex` tool discovers running Ecto
+Postgres repos on the local node. Call it with `{}` to list pool names and
+partitions. Each row includes the pool PID, configured size, ready connections
+and waiting checkouts. `diagnose` includes these local metrics under `postgrex`
+and ranks `pool_queue` findings. Neither operation queries the database by default.
+
+- `no_ready_connections` alone cannot distinguish checked-out connections from
+  reconnecting ones. Only waiting callers trigger a queue finding.
+- A metrics call that exceeds 150 ms or lacks DBConnection pool support
+  returns `unavailable`. Each scan checks up to 32 pools concurrently and
+  reports the number omitted. Use `repo` to narrow the scan.
+- The tool supports Ecto repos. It does not discover standalone Postgrex connections.
+
+The direct `postgrex` call also lists up to 100 connections per pool, with
+checked-out connections first. `mapped` counts recognized holders before
+truncation. Compare it with the configured pool size to assess coverage.
+The cached `diagnose` report keeps only aggregate pool metrics.
+
+| Connection field | Meaning |
+|---|---|
+| `backend_pid` | PostgreSQL backend ID reported by the driver |
+| `connection_pid` | BEAM process managing the connection |
+| `owner_pid` | BEAM process holding the checkout, or null for idle or changed connections |
+| `owner_location` | Sampled stack frame with module, function, arity, file basename and line, when available |
+
+Each pool also includes `waiters`, up to 50 pending checkouts in queue order.
+Each entry has a BEAM `pid`, elapsed `waiting_ms` and optional `location`.
+The recorder and cached diagnosis do not collect these stacks. Live lookups
+prefer a frame outside the runtime and database libraries, falling back to
+another frame with source information. The location shows where the process
+was sampled and may differ from where it originally acquired a connection.
+No function arguments or full paths are returned.
+
+Check `waiters_complete` before interpreting the list. A changing queue,
+the display limit or an unsupported DBConnection queue layout can leave
+fewer entries than the aggregate `waiting` count. A missing queue returns
+null for the list if the pool reported waiting callers. A connection marked
+`changed` lost its original checkout during inspection.
+
+Pass a non-null `owner_pid` to `process_info` to investigate the caller.
+Local ownership is available even when the pool has no free connections.
+To investigate a queue, use the exact name returned by the tool.
+
+```json
+{"name": "postgrex", "arguments": {"repo": "MyApp.Repo", "server": true}}
+```
+
+This option requires one matching repo. It runs a fixed SELECT against
+`pg_stat_activity` for the current database and role, excluding the diagnostic
+connection. Results can include other services using the same database role.
+It reports up to 50 sessions with open transactions or lock waits, prioritizing
+locks. Flags identify idle transactions, transactions at least 30 seconds old,
+and lock waits with blocking PostgreSQL backend PIDs. These IDs are distinct
+from BEAM process IDs. Each transaction includes `owner_pid` and a list of
+`blocking_owners` for matched local blockers. The tool checks that the same
+checkout was held across the query. Unmatched or ambiguous sessions have a
+null owner. No query text, arguments or credentials are returned.
+
+Ownership uses the internal DBConnection holder layout and Postgrex backend
+ID. It works best with direct PostgreSQL connections. A proxy that multiplexes
+sessions can supply different backend IDs. Unsupported layouts, ownership
+proxies, reconnects and concurrent checkins can leave gaps in the mapping.
+An empty connection list alone does not mean the pool is idle.
+
+The query uses a one-second timeout and does not queue for a connection.
+If the pool is exhausted or the query fails, `server.status` is `unavailable`
+and local metrics remain available. CortexEx uses the host application's
+driver. For integration tests only, set `CORTEX_TEST_POSTGRES_URL` to a
+disposable PostgreSQL database and run `mix test test/postgrex_integration_test.exs`.
+
 ### Flight recorder
 
 Recording is off by default. To start on application boot, use
@@ -352,6 +425,41 @@ least 100 times the last collection duration. This is a heuristic. Check
 timeout. With two or more retained samples, `diagnose.history` compares the
 oldest and latest recorded samples, including their timestamps. This window
 can predate the current diagnosis if recording has stopped.
+
+#### PostgreSQL pool history
+
+`history` and `snapshot` include local pool counts in `sample.postgrex.pools`
+alongside HTTP p95. Each row identifies the repo, partition and pool PID.
+`trend.pool_deltas` compares ready connections and waiting callers for pools
+present at both endpoints. Recording runs no SQL and stores no checkout
+owner or waiter details in the pool history.
+
+| Alert | Condition |
+|---|---|
+| `pool_queue` | At least one checkout waiting in the current sample |
+| `pool_saturation` | Waiting callers and zero ready connections in all four consecutive samples |
+| `pool_queue_growth` | More callers waiting at each of four consecutive samples |
+
+A pool restart or missing metrics breaks the four-sample sequence. The two
+trends include queue counts and `observed_ms`, the time between the first
+and last measurements. Conditions between measurements are unknown.
+Use `wait_for_problem` for new alert types and `postgrex` for live callers.
+
+To inspect a specific pool, pass the exact repo name and optionally a
+zero-based partition. Omit `partition` to see all partitions of that repo.
+
+```json
+{"name": "history", "arguments": {"repo": "MyApp.Repo", "partition": 0, "limit": 30}}
+```
+
+The filter applies to the latest `limit` recorded samples, even after recording
+stops. Each entry in `pool_summary` covers one pool PID so a restart starts a
+separate series. Check `measured_samples` and `saturated_samples` for coverage
+and pressure. `peak_waiting`, `peak_at` and `http_p95_ms_at_peak` describe the
+first sample with the highest queue count. HTTP p95 covers the entire node.
+Unavailable or absent measurements stay visible as gaps and do not count as
+zero. An empty summary means the window contains no matching measurements.
+Omitting both filters preserves the full history response.
 
 #### Reading a recorded incident
 

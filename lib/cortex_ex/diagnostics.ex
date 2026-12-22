@@ -1,7 +1,7 @@
 defmodule CortexEx.Diagnostics do
   @moduledoc false
 
-  alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Supervisors}
+  alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Postgrex, Supervisors}
 
   @max_processes 10_000
   @supervisor_budget_ms 300
@@ -18,7 +18,8 @@ defmodule CortexEx.Diagnostics do
     :port_count,
     :run_queue,
     :allocator_fragmentation,
-    :supervisor_restarts
+    :supervisor_restarts,
+    :pool_queue
   ]
   @memory_step "Compare memory with process_info over time before assuming a leak."
   @limits [
@@ -84,13 +85,17 @@ defmodule CortexEx.Diagnostics do
       ets_tables: map_size(ets_now)
     }
 
+    postgres = Postgrex.pools(Postgrex.repos())
+
     extra =
+      Postgrex.findings(postgres.pools) ++
       Supervisors.findings(supervisors.supervisors) ++
         Ets.findings(ets_now, ets_before) ++
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
     |> Map.put(:coverage, coverage)
+    |> Map.put(:postgrex, postgres)
   end
 
   def vm_metrics(memory) do
