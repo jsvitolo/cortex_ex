@@ -43,7 +43,8 @@ defmodule CortexEx.RuntimeInspectionTest do
 
   test "only active operations require intrusive access, even for writers", %{args: args} do
     for perms <- [@reader, @writer],
-        name <- ~w(trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch) do
+        name <-
+          ~w(trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch trace_port) do
       refute Enum.any?(Tools.list_for(perms), &(&1.name == name))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(name, args, perms)
 
@@ -252,6 +253,7 @@ defmodule CortexEx.RuntimeInspectionTest do
 
     assert request.("telemetry_handlers_watch", watch)["result"]["isError"]
     assert request.("bandit_watch", Map.delete(watch, "event"))["result"]["isError"]
+    assert request.("trace_port", Map.delete(watch, "event"))["result"]["isError"]
 
     refute request.(
              "diagnose",
@@ -264,6 +266,20 @@ defmodule CortexEx.RuntimeInspectionTest do
     refute request.("force_gc", gc)["result"]["isError"]
     refute request.("telemetry_handlers_watch", watch)["result"]["isError"]
     refute request.("bandit_watch", Map.delete(watch, "event"))["result"]["isError"]
+
+    if Code.ensure_loaded?(:trace) and function_exported?(:trace, :port, 4) do
+      {:ok, port} = :gen_udp.open(0, ip: {127, 0, 0, 1})
+      trace_args = watch |> Map.delete("event") |> Map.put("port", inspect(port))
+      refute request.("trace_port", trace_args)["result"]["isError"]
+      :gen_udp.close(port)
+      Audit.flush()
+
+      assert Enum.any?(Memory.audits(), fn entry ->
+               entry[:tool_name] == "trace_port" and entry.result_status == "ok" and
+                 entry.args == trace_args
+             end)
+    end
+
     refute request.("profile", args)["result"]["isError"]
 
     refute request.("hot_spots", %{"reason" => "INC-43", "duration_ms" => 200})["result"][
@@ -276,6 +292,7 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert request.("call_latency", args)["result"]["isError"]
     Audit.flush()
     records = Memory.audits()
+    assert Enum.any?(records, &match?(%{tool_name: "trace_port", result_status: "denied"}, &1))
     http = Enum.filter(records, &(&1[:tool_name] == "bandit_watch"))
     assert Enum.map(http, & &1.result_status) == ["denied", "ok"]
     watches = Enum.filter(records, &(&1[:tool_name] == "telemetry_handlers_watch"))

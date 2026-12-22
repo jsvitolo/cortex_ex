@@ -11,6 +11,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     bandit_watch: :intrusive,
     telemetry_handlers_watch: :intrusive,
     trace_calls: :intrusive,
+    trace_port: :intrusive,
     call_latency: :intrusive,
     force_gc: :intrusive
   }
@@ -30,7 +31,13 @@ defmodule CortexEx.MCP.Tools.Inspection do
     },
     duration_ms: %{type: "integer", minimum: 50, maximum: 3000, default: 500}
   }
-  @bandit Map.delete(@common, :pid)
+  @window Map.delete(@common, :pid)
+  @port_trace Map.put(@window, :port, %{
+                type: "string",
+                maxLength: 100,
+                description:
+                  "An exact #Port<...>. Omit for all BEAM ports on nodes with up to 256 ports."
+              })
   @watch @common |> Map.delete(:pid) |> Map.put(:event, TelemetryHandlers.event_schema())
   @gc Map.take(@common, [:pid, :reason])
   @gc_timeout 1000
@@ -54,6 +61,19 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def tools do
     [
       %{
+        name: "trace_port",
+        access: @access.trace_port,
+        description:
+          "Count BEAM port opens and closes in an isolated OTP 27+ session for up to 200 lifecycle events. Estimate traffic from port counters without tracing payloads. Requires an audit reason.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @port_trace,
+          required: ["reason"]
+        },
+        callback: &call(:trace_port, &1)
+      },
+      %{
         name: "bandit_watch",
         access: @access.bandit_watch,
         description:
@@ -61,7 +81,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
         inputSchema: %{
           type: "object",
           additionalProperties: false,
-          properties: @bandit,
+          properties: @window,
           required: ["reason"]
         },
         callback: &call(:bandit_watch, &1)
@@ -168,7 +188,8 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def prepare(mode, args) when is_map(args) do
     props =
       case mode do
-        :bandit_watch -> @bandit
+        :bandit_watch -> @window
+        :trace_port -> @port_trace
         :telemetry_handlers_watch -> @watch
         :force_gc -> @gc
         :trace_calls -> Map.merge(@common, @trace)
@@ -189,6 +210,15 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
       duration not in 50..3000 ->
         {:error, "duration_ms must be 50 to 3000"}
+
+      mode == :trace_port ->
+        id = args["port"]
+
+        if not Map.has_key?(args, "port") or CortexEx.MCP.Tools.Sockets.valid_port?(id) do
+          {:ok, fn -> RuntimeInspection.run(nil, duration, {:trace_port, id}) end}
+        else
+          {:error, "Expected a BEAM port ID"}
+        end
 
       mode == :bandit_watch ->
         {:ok, fn -> RuntimeInspection.run(nil, duration, :bandit_watch) end}
