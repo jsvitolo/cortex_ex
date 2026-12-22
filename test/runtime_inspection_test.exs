@@ -44,7 +44,7 @@ defmodule CortexEx.RuntimeInspectionTest do
   test "only active operations require intrusive access, even for writers", %{args: args} do
     for perms <- [@reader, @writer],
         name <-
-          ~w(trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch trace_port) do
+          ~w(trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch trace_port scheduler_time long_schedules) do
       refute Enum.any?(Tools.list_for(perms), &(&1.name == name))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(name, args, perms)
 
@@ -253,7 +253,11 @@ defmodule CortexEx.RuntimeInspectionTest do
 
     assert request.("telemetry_handlers_watch", watch)["result"]["isError"]
     assert request.("bandit_watch", Map.delete(watch, "event"))["result"]["isError"]
-    assert request.("trace_port", Map.delete(watch, "event"))["result"]["isError"]
+    window = Map.delete(watch, "event")
+
+    for name <- ~w(trace_port scheduler_time long_schedules) do
+      assert request.(name, window)["result"]["isError"]
+    end
 
     refute request.(
              "diagnose",
@@ -265,7 +269,20 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert request.("force_gc", Map.delete(gc, "reason"))["result"]["isError"]
     refute request.("force_gc", gc)["result"]["isError"]
     refute request.("telemetry_handlers_watch", watch)["result"]["isError"]
-    refute request.("bandit_watch", Map.delete(watch, "event"))["result"]["isError"]
+    refute request.("bandit_watch", window)["result"]["isError"]
+    refute request.("scheduler_time", window)["result"]["isError"]
+
+    if Code.ensure_loaded?(:trace) and function_exported?(:trace, :system, 3) do
+      long = Map.put(window, "threshold_ms", 20)
+      refute request.("long_schedules", long)["result"]["isError"]
+      Audit.flush()
+
+      assert Enum.any?(
+               Memory.audits(),
+               &(&1[:tool_name] == "long_schedules" and &1.result_status == "ok" and
+                   &1.args == long)
+             )
+    end
 
     if Code.ensure_loaded?(:trace) and function_exported?(:trace, :port, 4) do
       {:ok, port} = :gen_udp.open(0, ip: {127, 0, 0, 1})

@@ -132,7 +132,7 @@ a permission level. The five access levels are listed below.
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `trace_port`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:intrusive` | `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
@@ -351,6 +351,30 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Scheduler time and long executions
+
+Run these node-wide inspections one at a time with intrusive access and an
+audit reason. Both accept 50–3000 ms and default to 500 ms.
+
+```jsonl
+{"name":"scheduler_time","arguments":{"duration_ms":1000,"reason":"INC-51"}}
+{"name":"long_schedules","arguments":{"duration_ms":1000,"threshold_ms":10,"reason":"INC-51"}}
+```
+
+`scheduler_time` reports microseconds and percentages for each pool of normal,
+dirty CPU, dirty I/O and poll threads. Each denominator includes sleep across
+all threads in that pool. Compare `emulator`, `gc`, `port` and `check_io`.
+Check `unavailable` for optional `busy_wait` and `nif` counters. The tool
+temporarily enables VM-wide microstate accounting, takes deltas without
+resetting counters and leaves existing accounting enabled. Avoid concurrent
+external changes to this global flag or resets during sampling.
+
+`long_schedules` requires OTP 28+ for isolated system monitoring. It returns
+the first 100 events at most, longest first. The threshold is 1–1000 ms
+(default 10). Look for repeated process entry/exit functions or port
+operations. Wall time includes OS preemption, so a long event alone cannot
+confirm a blocking NIF.
 
 ### Socket and port diagnostics
 
@@ -717,7 +741,7 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `trace_calls`, `trace_port`, `call_latency`,
+Grant `can_intrusive` in the admin UI to allow `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
 `bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.

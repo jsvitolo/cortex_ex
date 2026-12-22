@@ -11,6 +11,8 @@ defmodule CortexEx.MCP.Tools.Inspection do
     bandit_watch: :intrusive,
     telemetry_handlers_watch: :intrusive,
     trace_calls: :intrusive,
+    scheduler_time: :intrusive,
+    long_schedules: :intrusive,
     trace_port: :intrusive,
     call_latency: :intrusive,
     force_gc: :intrusive
@@ -32,6 +34,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     duration_ms: %{type: "integer", minimum: 50, maximum: 3000, default: 500}
   }
   @window Map.delete(@common, :pid)
+  @long Map.put(@window, :threshold_ms, %{type: "integer", minimum: 1, maximum: 1000, default: 10})
   @port_trace Map.put(@window, :port, %{
                 type: "string",
                 maxLength: 100,
@@ -60,6 +63,32 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
   def tools do
     [
+      %{
+        name: "scheduler_time",
+        access: @access.scheduler_time,
+        description:
+          "Measure node-wide scheduler and I/O poll thread time by microstate without resetting counters. Requires an audit reason.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @window,
+          required: ["reason"]
+        },
+        callback: &call(:scheduler_time, &1)
+      },
+      %{
+        name: "long_schedules",
+        access: @access.long_schedules,
+        description:
+          "Capture up to 100 uninterrupted process or port executions in an isolated OTP 28+ session. Requires an audit reason.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @long,
+          required: ["reason"]
+        },
+        callback: &call(:long_schedules, &1)
+      },
       %{
         name: "trace_port",
         access: @access.trace_port,
@@ -188,6 +217,8 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def prepare(mode, args) when is_map(args) do
     props =
       case mode do
+        :scheduler_time -> @window
+        :long_schedules -> @long
         :bandit_watch -> @window
         :trace_port -> @port_trace
         :telemetry_handlers_watch -> @watch
@@ -210,6 +241,18 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
       duration not in 50..3000 ->
         {:error, "duration_ms must be 50 to 3000"}
+
+      mode == :scheduler_time ->
+        {:ok, fn -> RuntimeInspection.run(nil, duration, :scheduler_time) end}
+
+      mode == :long_schedules ->
+        threshold = Map.get(args, "threshold_ms", 10)
+
+        if threshold in 1..1000 do
+          {:ok, fn -> RuntimeInspection.run(nil, duration, {:long_schedules, threshold}) end}
+        else
+          {:error, "threshold_ms must be 1 to 1000"}
+        end
 
       mode == :trace_port ->
         id = args["port"]
