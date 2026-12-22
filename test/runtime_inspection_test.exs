@@ -190,11 +190,28 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert request.("diagnose", Map.put(args, "deep", true))["result"]["isError"]
     {:ok, _} = Users.set_can_intrusive(email, true, "admin@example.org")
     refute request.("profile", args)["result"]["isError"]
+
+    refute request.("hot_spots", %{"reason" => "INC-43", "duration_ms" => 200})["result"][
+             "isError"
+           ]
+
     {:ok, _} = Users.set_can_intrusive(email, false, "admin@example.org")
     assert request.("trace_calls", args)["result"]["isError"]
     assert request.("call_latency", args)["result"]["isError"]
     Audit.flush()
     records = Memory.audits()
+
+    assert Enum.any?(
+             records,
+             &match?(
+               %{
+                 tool_name: "hot_spots",
+                 result_status: "ok",
+                 metadata: %{reason: "INC-43", enabled: ["hot_spots"]}
+               },
+               &1
+             )
+           )
 
     assert Enum.any?(
              records,

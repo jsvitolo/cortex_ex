@@ -80,6 +80,10 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(nil, duration, {:hot_spots, limit}) do
+    CortexEx.RuntimeInspection.HotSpots.measure(duration, limit, @interval)
+  end
+
   defp inspect_target(pid, duration, {:trace, mfa, limit}) do
     if Code.ensure_loaded?(:trace) and function_exported?(:trace, :session_create, 3) do
       session = :trace.session_create(:cortex_ex_calls, self(), [])

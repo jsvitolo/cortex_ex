@@ -196,6 +196,39 @@ defmodule CortexEx.RecorderTest do
     assert call("snapshot")["sample"]["top_reductions"] == []
   end
 
+  test "hot spot windows contribute counts only while recording and are not replayed" do
+    counts = %{active: 2, gc: 1, other: 0, waiting: 3, exited: 0, stacks: ["secret"]}
+    Recorder.note_hot_spots(counts)
+    call("record", %{"action" => "start"})
+    refute call("snapshot")["sample"]["hot_spots"]
+    Recorder.note_hot_spots(counts)
+    Recorder.note_hot_spots(counts)
+    tick()
+    previous = call("snapshot")["sample"]
+
+    assert previous["hot_spots"] == %{
+             "windows" => 2,
+             "active" => 4,
+             "gc" => 2,
+             "waiting" => 6,
+             "other" => 0,
+             "exited" => 0
+           }
+
+    report = call("hot_spots", %{"reason" => "INC-43", "duration_ms" => 150})
+    tick()
+    last = call("snapshot", %{"from_id" => previous["id"]})
+    assert last["sample"]["hot_spots"] == Map.put(report["statuses"], "windows", 1)
+    assert last["trend"]["hot_spots_delta"]["active"] == report["statuses"]["active"] - 4
+    tick()
+    refute call("snapshot")["sample"]["hot_spots"]
+    Recorder.note_hot_spots(counts)
+    call("record", %{"action" => "stop"})
+    call("record", %{"action" => "start"})
+    tick()
+    refute call("snapshot")["sample"]["hot_spots"]
+  end
+
   test "sustained mailbox growth wakes a waiter and appears in diagnose" do
     pid = spawn(fn -> Process.sleep(:infinity) end)
     on_exit(fn -> Process.exit(pid, :kill) end)

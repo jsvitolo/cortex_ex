@@ -135,7 +135,8 @@ a permission level. The four access levels are listed below.
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
 use; `tools/call` re-enforces, and a denied call says which access is missing;
-removal or demotion applies on the next request.
+removal or demotion applies on the next request. Node-wide `hot_spots`
+sampling also requires `:intrusive` access.
 
 Before returning a term, `genserver_state`, `ets_lookup`, `live_view_assigns`,
 `get_config` and `app_config` replace values stored under credential-looking
@@ -312,9 +313,46 @@ correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
 
+### Finding hot functions
+
+Use `hot_spots` to discover busy processes without a PID. It requires an
+reason for the audit log and `can_intrusive` or admin access, like `profile`. Example MCP
+`tools/call` parameters follow.
+
+```json
+{"name":"hot_spots","arguments":{"duration_ms":1500,"limit":10,"reason":"INC-43"}}
+```
+
+Discovery compares reductions twice within the requested window. It samples
+up to 1,500 candidates and follows up to `limit` processes with positive
+deltas (1–10, default 5). On large nodes with a process iterator, candidates
+come from the first 10,000 entries. Without iterator support, nodes over
+50,000 processes are refused. Short bursts and processes outside the
+sample can be missed. Check `coverage` before interpreting an empty ranking.
+
+- `top_own` ranks the innermost function. `top_inclusive` counts each function
+  once per stack even during recursion. Estimated milliseconds multiply
+  active observations by 10 ms across the selected processes. Runnable
+  processes count as active, so these estimates can exceed elapsed time
+  and cannot measure CPU utilization.
+- `top_stacks` shows up to eight frames without arguments. The first
+  application frame skips common runtime modules but can include libraries.
+  Set `config :cortex_ex, hot_spot_apps: [:my_app, :my_app_web]` to restrict
+  that label to modules belonging to those OTP applications.
+- `statuses` separates active, waiting, observed GC, exited and other slots.
+  Brief GC pauses may escape sampling. `coverage.missed_slots` counts
+  missed sampling opportunities. `dropped_stacks` counts active samples
+  without usable frames or beyond the 256 distinct stack budget.
+
+When the Flight Recorder is running, the next sample aggregates status
+counts and the number of completed inspections under `hot_spots`. It never
+starts inspections or saves their stacks, functions or target PIDs. Stopping
+discards pending counts. `hot_spots_delta` compares raw counts only when
+both endpoints have measurements. Compare similar windows and limits.
+
 ### Runtime tracing and profiling
 
-Choose a live local PID from a finding and replace the example PID below.
+For PID-based tools, replace the example PID with a live local PID from a finding.
 These examples show the `params` object for MCP `tools/call`.
 
 ```json
