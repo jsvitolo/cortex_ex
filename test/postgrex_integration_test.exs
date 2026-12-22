@@ -37,6 +37,11 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
     test "reports each partition of the running repo" do
       start_repo(pool_count: 2, pool_size: 2)
       eventually(fn -> Enum.map(report()["pools"], & &1["ready"]) == [2, 2] end)
+      pools = report()["pools"]
+      assert Enum.all?(pools, &(&1["mapped"] == 2))
+      connections = Enum.flat_map(pools, & &1["connections"])
+      assert length(Enum.uniq_by(connections, & &1["backend_pid"])) == 4
+      assert Enum.all?(connections, &(&1["owner_pid"] == nil and &1["status"] == "idle"))
     end
 
     test "a queued checkout is visible in diagnose and the optional query fails fast" do
@@ -58,10 +63,41 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       on_exit(&CortexEx.Diagnostics.Cache.clear/0)
       assert {:ok, json} = Tools.call("diagnose", %{"quick" => true})
       assert Enum.any?(Jason.decode!(json)["findings"], &(&1["type"] == "pool_queue"))
-      assert report(true)["server"]["status"] == "unavailable"
+      saturated = report(true)
+      assert saturated["server"]["status"] == "unavailable"
+      assert [connection] = hd(saturated["pools"])["connections"]
+      assert connection["owner_pid"] == inspect(owner.pid)
+      assert connection["status"] == "checked_out"
       send(owner.pid, :release)
       Task.await(owner)
       Task.await(waiter)
+      eventually(fn -> hd(report()["pools"])["ready"] == 1 end)
+      assert [idle] = hd(report()["pools"])["connections"]
+      assert idle["owner_pid"] == nil
+      assert idle["backend_pid"] == connection["backend_pid"]
+    end
+
+    test "a second checkout by the same caller cannot inherit a transaction attribution" do
+      alias CortexEx.Diagnostics.Postgrex.Owners
+
+      start_repo(pool_size: 1)
+      [pool] = report()["pools"]
+
+      [entry] =
+        Repo.checkout(fn ->
+          Owners.collect([%{pid: pool["pid"]}], :ets.all())
+        end)
+
+      Repo.checkout(fn ->
+        [[backend]] = Repo.query!("SELECT pg_backend_pid()").rows
+        assert backend == entry.backend
+        assert entry.owner == self()
+        server = %{transactions: [%{backend_pid: backend, blocking_pids: []}]}
+        assert %{transactions: [%{owner_pid: nil}]} = Owners.correlate(server, [entry])
+        assert [current] = Owners.collect([%{pid: pool["pid"]}], :ets.all())
+        assert %{transactions: [%{owner_pid: pid}]} = Owners.correlate(server, [current])
+        assert pid == inspect(self())
+      end)
     end
 
     test "identifies a real blocking backend, idle transaction and lock waiter" do
@@ -88,6 +124,16 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
         Enum.any?(rows, &(&1["backend_pid"] == pid and "idle_in_transaction" in &1["flags"])) and
           Enum.any?(rows, &(pid in &1["blocking_pids"] and "lock_wait" in &1["flags"]))
       end)
+
+      rows = report(true)["server"]["transactions"]
+      blocker = Enum.find(rows, &(&1["backend_pid"] == pid))
+      blocked = Enum.find(rows, &(pid in &1["blocking_pids"]))
+      assert blocker["owner_pid"] == inspect(owner.pid)
+      assert blocked["owner_pid"] == inspect(waiter.pid)
+
+      assert blocked["blocking_owners"] == [
+               %{"backend_pid" => pid, "owner_pid" => inspect(owner.pid)}
+             ]
 
       send(owner.pid, :release)
       Task.await(owner)

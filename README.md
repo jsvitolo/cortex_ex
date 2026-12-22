@@ -327,6 +327,19 @@ and ranks `pool_queue` findings. Neither operation queries the database by defau
   reports the number omitted. Use `repo` to narrow the scan.
 - The tool supports Ecto repos. It does not discover standalone Postgrex connections.
 
+The direct `postgrex` call also lists up to 100 connections per pool, with
+checked-out connections first. `mapped` counts recognized holders before
+truncation. Compare it with the configured pool size to assess coverage.
+The cached `diagnose` report keeps only aggregate pool metrics.
+
+| Connection field | Meaning |
+|---|---|
+| `backend_pid` | PostgreSQL backend ID reported by the driver |
+| `connection_pid` | BEAM process managing the connection |
+| `owner_pid` | BEAM process holding the checkout, or null for idle connections |
+
+Pass a non-null `owner_pid` to `process_info` to investigate the caller.
+Local ownership is available even when the pool has no free connections.
 To investigate a queue, use the exact name returned by the tool.
 
 ```json
@@ -339,7 +352,16 @@ connection. Results can include other services using the same database role.
 It reports up to 50 sessions with open transactions or lock waits, prioritizing
 locks. Flags identify idle transactions, transactions at least 30 seconds old,
 and lock waits with blocking PostgreSQL backend PIDs. These IDs are distinct
-from BEAM process IDs. No query text, arguments or credentials are returned.
+from BEAM process IDs. Each transaction includes `owner_pid` and a list of
+`blocking_owners` for matched local blockers. The tool checks that the same
+checkout was held across the query. Unmatched or ambiguous sessions have a
+null owner. No query text, arguments or credentials are returned.
+
+Ownership uses the internal DBConnection holder layout and Postgrex backend
+ID. It works best with direct PostgreSQL connections. A proxy that multiplexes
+sessions can supply different backend IDs. Unsupported layouts, ownership
+proxies, reconnects and concurrent checkins can leave gaps in the mapping.
+An empty connection list alone does not mean the pool is idle.
 
 The query uses a one-second timeout and does not queue for a connection.
 If the pool is exhausted or the query fails, `server.status` is `unavailable`

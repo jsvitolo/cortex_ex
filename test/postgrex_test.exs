@@ -55,6 +55,47 @@ defmodule CortexEx.PostgrexTest do
              Postgrex.findings(result.pools)
   end
 
+  test "holder projection omits protocol data and skips stale or ambiguous ownership" do
+    alias CortexEx.Diagnostics.Postgrex.Owners
+    pool = spawn(fn -> Process.sleep(:infinity) end)
+    on_exit(fn -> Process.exit(pool, :kill) end)
+
+    holders =
+      for _ <- 1..2 do
+        table = :ets.new(DBConnection.Holder, [:public, {:heir, pool, :test}])
+
+        protocol = %{
+          __struct__: Elixir.Postgrex.Protocol,
+          connection_id: 42,
+          connection_key: "sensitive-key",
+          buffer: "sensitive-buffer"
+        }
+
+        :ets.insert(
+          table,
+          {:conn, self(), Elixir.Postgrex.Protocol, protocol, make_ref(), 0, nil, :ok}
+        )
+
+        table
+      end
+
+    rows = [%{pid: inspect(pool)}]
+    assert [] = Owners.collect([%{pid: inspect(self())}], holders)
+    assert [one, two] = Owners.collect(rows, holders)
+    refute inspect(one) =~ "sensitive"
+    refute Jason.encode!(Owners.attach(rows, [one])) =~ "sensitive"
+
+    server = %{transactions: [%{backend_pid: 42, blocking_pids: [42]}]}
+
+    assert %{transactions: [%{owner_pid: nil, blocking_owners: []}]} =
+             Owners.correlate(server, [one, two])
+
+    :ets.delete(one.table)
+    :ets.insert(two.table, {:conn, :unknown_layout})
+    assert [] = Owners.collect(rows, holders)
+    assert %{transactions: [%{owner_pid: nil}]} = Owners.correlate(server, [one])
+  end
+
   test "reports omitted pools when the concurrency budget is exceeded" do
     targets = List.duplicate({"Repo", %{pid: {1, 0}, opts: [pool: Pool]}}, 35)
     assert %{omitted: 3, pools: pools} = Postgrex.pools(targets)

@@ -2,6 +2,7 @@ defmodule CortexEx.Diagnostics.Postgrex do
   @moduledoc false
 
   alias CortexEx.Diagnostics
+  alias CortexEx.Diagnostics.Postgrex.Owners
 
   @max_pools 32
   @query """
@@ -52,10 +53,12 @@ defmodule CortexEx.Diagnostics.Postgrex do
 
       true ->
         result = pools(matches)
+        entries = Owners.collect(result.pools, :ets.all())
+        result = %{result | pools: Owners.attach(result.pools, entries)}
 
         if server do
           [{_, meta}] = matches
-          {:ok, Map.put(result, :server, activity(meta))}
+          {:ok, Map.put(result, :server, Owners.correlate(activity(meta), entries))}
         else
           {:ok, result}
         end

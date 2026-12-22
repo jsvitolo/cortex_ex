@@ -11,6 +11,7 @@ defmodule CortexEx.MCP.Tools.Postgrex do
           access: :read,
           description: """
           Show local Ecto PostgreSQL pools, ready connections and checkout queues.
+          Map direct Postgrex backend PIDs to local checkout owner PIDs when available.
           With server=true, run a fixed read-only query for transactions and lock blockers
           across the selected database and role. No SQL text or connection settings returned.
           """,
