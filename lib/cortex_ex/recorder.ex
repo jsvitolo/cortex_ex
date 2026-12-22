@@ -3,7 +3,7 @@ defmodule CortexEx.Recorder do
   use GenServer
 
   alias CortexEx.Diagnostics
-  alias CortexEx.Diagnostics.Memory
+  alias CortexEx.Diagnostics.{Memory, VMConfig}
   alias CortexEx.Recorder.Trends
 
   def start_link(opts) do
@@ -60,6 +60,7 @@ defmodule CortexEx.Recorder do
       tables: tables,
       previous: %{},
       gc: nil,
+      config_snapshot: nil,
       hot_spots: %{},
       consecutive: 0,
       capacity: min(3600, div(minutes * 60_000, interval) + 1),
@@ -283,7 +284,8 @@ defmodule CortexEx.Recorder do
     prune(state)
     recent = recent(state, :ets.last(state.table), state.consecutive, [])
     previous = if recent == [], do: %{}, else: state.previous
-    {sample, counters, gc} = collect(state, previous)
+    baseline = if recent != [], do: state.config_snapshot
+    {sample, counters, gc, config_snapshot} = collect(state, previous, baseline)
     pressure = Memory.gc_delta(if(recent != [], do: state.gc), gc)
     sample = Map.put(sample, :gc_pressure, pressure)
     sample = Map.put(sample, :heap_window, length(recent) + 1)
@@ -299,6 +301,7 @@ defmodule CortexEx.Recorder do
       state
       | previous: counters,
         gc: gc,
+        config_snapshot: config_snapshot,
         hot_spots: %{},
         consecutive: min(length(recent) + 1, Trends.window() - 1)
     }
@@ -331,8 +334,10 @@ defmodule CortexEx.Recorder do
     %{state | waiters: waiting, cost_ms: cost, next_interval: max(state.interval, cost * 100)}
   end
 
-  defp collect(state, previous) do
+  defp collect(state, previous, baseline) do
     vm = Diagnostics.vm_metrics(Map.new(:erlang.memory()))
+    config_snapshot = VMConfig.snapshot()
+    config = VMConfig.report(baseline, config_snapshot, vm)
     native = Memory.native(vm.memory_bytes.total)
     gc = Memory.gc_snapshot()
     pids = Process.list() |> List.delete(self()) |> Diagnostics.sample_processes()
@@ -389,6 +394,9 @@ defmodule CortexEx.Recorder do
     metrics = %{
       memory_bytes: vm.memory_bytes.total,
       binary_bytes: vm.memory_bytes.binary,
+      container_memory_bytes: get_in(config, [:memory, :used_bytes]),
+      container_memory_pct: get_in(config, [:memory, :used_pct]),
+      throttled_periods_pct: get_in(config, [:cpu, :window, :throttled_periods_pct]),
       rss_bytes: native.rss_bytes,
       rss_minus_beam_bytes: native.rss_minus_beam_bytes,
       gc_collections: gc.collections,
@@ -404,7 +412,10 @@ defmodule CortexEx.Recorder do
     }
 
     postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
-    alerts = for f <- Diagnostics.report(vm, %{}, nil, 10).findings, do: f.type
+
+    alerts =
+      for f <- Diagnostics.report(vm, %{}, nil, 10, VMConfig.findings(config)).findings,
+          do: f.type
 
     alerts =
       if Enum.any?(postgres.pools, &(&1.status == :queued)),
@@ -420,12 +431,13 @@ defmodule CortexEx.Recorder do
        alerts: alerts,
        sampled_processes: map_size(counters),
        top_processes: processes,
+       vm_config: config,
        top_heaps: Memory.top_heaps(counters, state.top),
        rss_source: native.source,
        top_reductions: reductions,
        postgrex: postgres,
        ets_tables: tables
-     }, counters, gc}
+     }, counters, gc, config_snapshot}
   end
 
   defp http_p95 do

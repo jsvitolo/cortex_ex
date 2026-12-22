@@ -157,6 +157,23 @@ defmodule CortexEx.RecorderTest do
     assert Enum.any?(diff["ets_deltas"], &(&1["id"] == inspect(table) and &1["size_delta"] == 1))
   end
 
+  test "VM settings and container metrics survive in history with fresh baselines after a stop" do
+    call("record", %{"action" => "start"})
+    initial = call("snapshot")["sample"]["vm_config"]
+    assert initial["schedulers_online"] > 0
+    assert initial["window_ms"] == nil
+    Process.sleep(5)
+    tick()
+    latest = List.last(call("history")["samples"])
+    assert latest["vm_config"]["window_ms"] > 0
+    assert Map.has_key?(latest["metrics"], "throttled_periods_pct")
+    assert Map.has_key?(latest["metrics"], "container_memory_pct")
+    call("record", %{"action" => "stop"})
+    call("record", %{"action" => "start"})
+    tick()
+    assert is_nil(call("snapshot")["sample"]["vm_config"]["window_ms"])
+  end
+
   test "heap history is passive, tracks quiet PIDs and resets its window after stop" do
     assert %{"running" => false, "consecutive_samples" => 0, "top_heaps" => []} =
              call("heap_growth")

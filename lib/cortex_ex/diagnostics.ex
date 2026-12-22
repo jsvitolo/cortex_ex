@@ -3,6 +3,8 @@ defmodule CortexEx.Diagnostics do
 
   alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Memory, Postgrex, Supervisors}
 
+  alias CortexEx.Diagnostics.VMConfig
+
   @max_processes 10_000
   @supervisor_budget_ms 300
   # A process counts as busy when it does more than half of the sampled work
@@ -13,6 +15,9 @@ defmodule CortexEx.Diagnostics do
   @min_queue_growth 10
   # Findings about the whole node or a subsystem rank above single processes and tables.
   @vm_types [
+    :cpu_throttling,
+    :container_memory_pressure,
+    :cgroup_oom_kill,
     :atom_table,
     :process_count,
     :port_count,
@@ -45,6 +50,7 @@ defmodule CortexEx.Diagnostics do
     # Walk the supervisors while the processes are being sampled.
     supervisors_task = Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
 
+    config_start = unless quick, do: VMConfig.snapshot()
     gc_start = unless quick, do: Memory.gc_snapshot()
 
     {before, ets_before, edges_before} =
@@ -58,6 +64,7 @@ defmodule CortexEx.Diagnostics do
         {initial, ets, edges}
       end
 
+    config_end = VMConfig.snapshot()
     gc_pressure = if gc_start, do: Memory.gc_delta(gc_start, Memory.gc_snapshot())
 
     current =
@@ -89,15 +96,18 @@ defmodule CortexEx.Diagnostics do
       ets_tables: map_size(ets_now)
     }
 
+    config = VMConfig.report(config_start, config_end, vm)
     postgres = Postgrex.pools(Postgrex.repos())
 
     extra =
-      Postgrex.findings(postgres.pools) ++
+      VMConfig.findings(config) ++
+        Postgrex.findings(postgres.pools) ++
         Supervisors.findings(supervisors.supervisors) ++
         Ets.findings(ets_now, ets_before) ++
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
+    |> Map.put(:vm_config, config)
     |> Map.put(:memory, %{
       breakdown: Memory.breakdown(memory),
       native: Memory.native(memory.total),

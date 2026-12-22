@@ -129,7 +129,7 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `call_latency`, `force_gc` | members with `can_intrusive` |
@@ -313,6 +313,55 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Container and VM diagnostics
+
+Use `vm_config` with read access to compare BEAM schedulers and VM limits
+with visible Linux cgroup constraints. The tool takes no arguments.
+
+```json
+{"name":"vm_config","arguments":{}}
+```
+
+On Linux it resolves v1 and v2 controllers using the process membership
+and mount table. The collector reads up to 256 KiB of mount information,
+8 KiB per other file and 12 ancestor levels. For each controller, the
+smallest visible finite quota or limit determines the source of the
+counters. A positive `ancestor_levels` means sibling workloads can
+contribute. Limits outside the visible namespace may still apply.
+`limit` distinguishes limited, unlimited and unknown. Unavailable values
+are null. Other operating systems retain the VM information with
+`status: "unsupported"` for cgroups.
+
+- `cpu_capacity` uses the smaller known value of CPU quota in cores and
+  available logical processors. `excess_schedulers` compares online normal
+  schedulers with the rounded-up capacity. This alone triggers no alert.
+- `busy_wait` reports explicit normal, dirty CPU and dirty I/O emulator flags.
+  A missing override is labeled `default`. It never enables microstate
+  accounting or measures time spent spinning.
+- `cpu.window.throttled_periods_pct` reports the percentage of observed
+  quota periods with throttling. It cannot measure the percentage of CPU
+  lost. Cumulative throttled time can exceed wall time across CPU queues.
+- Memory usage includes cgroup charges such as cache. A high reading signals
+  pressure. Check the history and OS events before attributing it to a process.
+
+| Finding | Warning | Critical |
+|---|---|---|
+| `cpu_throttling` | At least 20% throttled over two or more periods | At least 50% over two or more periods |
+| `container_memory_pressure` | At least 85% of the memory limit | At least 95% |
+| `cgroup_oom_kill` | — | One or more new OOM kills in the observed group |
+
+The standalone tool samples about 250 ms apart when controllers are present.
+`diagnose.vm_config` reuses the normal diagnosis window. Quick mode omits
+deltas. Flight Recorder samples include `vm_config` and use consecutive
+captures for deltas. Missing baselines, changed scopes and counter resets
+suppress the affected deltas. Use `history`, `snapshot` or `wait_for_problem`
+to investigate recurring pressure.
+
+See the [Linux v2 controller reference](https://docs.kernel.org/admin-guide/cgroup-v2.html),
+[v1 CPU bandwidth counters](https://docs.kernel.org/scheduler/sched-bwc.html),
+[v1 memory controller](https://docs.kernel.org/admin-guide/cgroup-v1/memory.html)
+and [Erlang scheduler flags](https://www.erlang.org/doc/apps/erts/erl_cmd.html).
 
 ### Investigating memory growth
 

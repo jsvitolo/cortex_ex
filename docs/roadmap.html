@@ -158,13 +158,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="vm_config" data-p="Alta">
 <summary><span class="num">04</span><span class="title"><code>vm_config</code><b>Contêineres e configuração da VM</b><span class="question">O contêiner está limitando a aplicação mesmo quando a BEAM parece saudável?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#vm_config">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#vm-config">Guia de uso</a><a href="#vm_config">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>Comparar schedulers e quota de CPU, medir a variação de throttling e exibir uso de memória frente ao limite. Incluir busy-waiting, limites da VM e risco de OOM no diagnose e no histórico.</p></div>
+<div><b>Escopo</b><p>Comparar schedulers e quota de CPU, medir a variação de throttling e exibir uso de memória frente ao limite. Incluir a configuração de busy-waiting, limites da VM e risco de OOM no diagnose e no histórico.</p></div>
 <div><b>Dependências e cuidados</b><p>Ler cgroups v1 e v2 no Linux com limites de leitura. Distinguir quota ilimitada, dados indisponíveis e contadores reiniciados.</p></div>
 <div><b>Como validar</b><p>Testar com quota de uma CPU e múltiplos schedulers, com memória ilimitada e fora do Linux. Não emitir alerta de pressão sem evidência.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"vm_config","arguments":{}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"vm_config","arguments":{}}</code></pre>
 </div>
 </details>
 <details id="telemetry_handlers" data-p="Alta">
