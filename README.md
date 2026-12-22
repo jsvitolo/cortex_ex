@@ -132,7 +132,7 @@ a permission level. The five access levels are listed below.
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:intrusive` | `profile_functions`, `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
@@ -733,6 +733,29 @@ without arguments or return values. It stops at the event limit (1–100,
 default 20), on target exit or at the deadline. Choose low-volume functions.
 A busy function can generate events faster than the tracer can consume them.
 
+For a call tree, use `profile_functions` with intrusive access on OTP 27+.
+Select one local PID and one loaded module. Add both `function` and `arity`
+to restrict tracing to an exact function. Start with low-volume targets.
+
+```jsonl
+{"name":"profile_functions","arguments":{"pid":"#PID<0.123.0>","module":"MyApp.Worker","duration_ms":500,"reason":"INC-52"}}
+{"name":"profile_functions","arguments":{"pid":"#PID<0.123.0>","module":"MyApp.Worker","function":"handle_call","arity":3,"limit":50,"reason":"INC-52"}}
+```
+
+The isolated session records up to 20 calls by default (1–100), without
+arguments or return values. In `call_tree`, each `parent_id` points to the
+enclosing traced call. A null parent marks a root. OTP can collapse tail
+calls and exception returns, so the tree is a reconstruction of observed
+events. Use the module scope to see calls between its functions.
+
+Each entry in `functions` groups calls by module, function and arity.
+OTP measures `own_time_us` and `allocated_words` separately for nested
+traced functions. Work outside the selected scope counts towards the
+enclosing traced function. Check `capabilities` for VM support. Metrics are
+null when unavailable, when a call is still open (`complete: false`), or
+when the VM counted more calls than the collector observed. If the capture
+hits its limit, narrow the scope or increase the limit.
+
 One inspection runs per node. Overlapping requests fail immediately.
 Sampling and tracing accept `duration_ms` from 50 to 3000 and default to
 500. Passive profiling, hot spots and deep diagnosis are available to all
@@ -741,7 +764,7 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
+Grant `can_intrusive` in the admin UI to allow `profile_functions`, `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
 `bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.

@@ -10,6 +10,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     hot_spots: :read,
     bandit_watch: :intrusive,
     telemetry_handlers_watch: :intrusive,
+    profile_functions: :intrusive,
     trace_calls: :intrusive,
     scheduler_time: :intrusive,
     long_schedules: :intrusive,
@@ -163,6 +164,19 @@ defmodule CortexEx.MCP.Tools.Inspection do
         callback: &call(:force_gc, &1)
       },
       %{
+        name: "profile_functions",
+        access: @access.profile_functions,
+        description:
+          "Profile one loaded module on one local PID. Supply function and arity together to narrow the scope. Returns a call tree, own time and allocations where available. Requires OTP 27+ and an audit reason.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: Map.merge(@common, @trace),
+          required: ~w(pid module reason)
+        },
+        callback: &call(:profile_functions, &1)
+      },
+      %{
         name: "trace_calls",
         access: @access.trace_calls,
         description:
@@ -223,7 +237,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
         :trace_port -> @port_trace
         :telemetry_handlers_watch -> @watch
         :force_gc -> @gc
-        :trace_calls -> Map.merge(@common, @trace)
+        tool when tool in [:trace_calls, :profile_functions] -> Map.merge(@common, @trace)
         :hot_spots -> @hot_spots
         _ -> @common
       end
@@ -293,21 +307,33 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
   defp operation(mode, _) when mode in [:profile, :call_latency, :force_gc], do: {:ok, mode}
 
-  defp operation(:trace_calls, args) do
+  defp operation(mode, args) when mode in [:trace_calls, :profile_functions] do
     limit = Map.get(args, "limit", 20)
+    name = args["module"]
 
-    with true <- limit in 1..100 and args["arity"] in 0..255,
-         name when is_binary(name) <- args["module"],
-         fun when is_binary(fun) and fun != "_" <- args["function"],
+    with true <- limit in 1..100 and is_binary(name),
          {mod, _} <-
            Enum.find(:code.all_loaded(), fn {m, _} ->
              m != :_ and name in [inspect(m), Atom.to_string(m)]
-           end) do
-      {:ok, {:trace, {mod, String.to_existing_atom(fun), args["arity"]}, limit}}
+           end),
+         {:ok, target} <- target(mode, mod, args) do
+      kind = if mode == :trace_calls, do: :trace, else: :profile_functions
+      {:ok, {kind, target, limit}}
     else
-      _ -> {:error, "Expected an exact loaded module, function, arity and limit of 1 to 100"}
+      _ -> {:error, "Expected a loaded module, valid function scope and limit of 1 to 100"}
     end
-  rescue
-    ArgumentError -> {:error, "Unknown function"}
   end
+
+  defp target(:profile_functions, mod, args)
+       when not is_map_key(args, "function") and not is_map_key(args, "arity"),
+       do: {:ok, {mod, :_, :_}}
+
+  defp target(_, mod, %{"function" => fun, "arity" => arity})
+       when is_binary(fun) and fun != "_" and arity in 0..255 do
+    {:ok, {mod, String.to_existing_atom(fun), arity}}
+  rescue
+    ArgumentError -> :error
+  end
+
+  defp target(_, _, _), do: :error
 end

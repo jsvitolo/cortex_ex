@@ -257,14 +257,16 @@ footer{padding:30px 0;font-size:14px}
 </div>
 </details>
 <details id="profile" data-p="Alta">
-<summary><span class="num">M02</span><span class="title"><code>profile</code><b>Perfil detalhado por função</b><span class="question">Quanto custa uma função específica?</span></span><span class="tag">Alta</span></summary>
+<summary><span class="num">M02</span><span class="title"><code>profile · profile_functions</code><b>Perfil detalhado por função</b><span class="question">Quanto custa uma função específica?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read para amostragem e intrusive para tracing</span><a href="#profile">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read para amostragem e intrusive para tracing</span><a href="diagnose.html#profile">Guia de uso</a><a href="#profile">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Adicionar escopo por módulo, função ou PID ao perfil atual, com contagens, árvore de chamadas, tempo próprio e alocações quando disponíveis.</p></div>
 <div><b>Dependências e cuidados</b><p>Detectar capacidades de tracing por versão do OTP. Evitar duplicar custos em chamadas aninhadas.</p></div>
 <div><b>Como validar</b><p>Medir funções com chamadas conhecidas e conferir que métricas sem suporte aparecem como indisponíveis.</p></div>
 </div>
+<div class="example">Exemplos de uso · profile_functions requer OTP 27+</div><pre><code>{"name":"profile_functions","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","duration_ms":500,"reason":"INC-52"}}
+{"name":"profile_functions","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","function":"handle_call","arity":3,"limit":50,"reason":"INC-52"}}</code></pre>
 
 </div>
 </details>
