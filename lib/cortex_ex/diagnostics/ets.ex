@@ -12,6 +12,7 @@ defmodule CortexEx.Diagnostics.Ets do
     for table <- :ets.all(), info = :ets.info(table), is_list(info), into: %{} do
       {table,
        %{
+         id: info[:id],
          name: info[:name],
          owner: info[:owner],
          type: info[:type],

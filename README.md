@@ -127,9 +127,9 @@ a permission level. Tools are classified in three levels:
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
-| `:write` | `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
+| `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 
 Roles: `member` (with `can_read_data` and `can_write` flags, both off by
 default) and `admin`. `can_write` includes data access, because
@@ -310,6 +310,75 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Flight recorder
+
+Recording is off by default. To start on application boot, use
+`config :cortex_ex, recorder: true` or set the following options.
+
+```elixir
+config :cortex_ex, :flight_recorder,
+  enabled: true,
+  interval_ms: 10_000,
+  retention_minutes: 60,
+  top_processes: 20,
+  top_tables: 10
+```
+
+The detailed `enabled` setting takes precedence. The interval accepts 1–60
+seconds in milliseconds, retention accepts 1–1,440 minutes, and each ranking
+accepts 1–50 entries. Each node keeps at most 3,600 samples in
+private ETS. Expired samples are discarded on reads and collection. Restarting
+the recorder loses its history and restores the configured startup behavior.
+
+| Tool | Example arguments | Behavior |
+|---|---|---|
+| `record` (write) | `{"action":"start"}` | Start periodic recording. Other actions are `status` (default), `stop` and `capture`. Stop keeps existing samples. Capture returns a snapshot without starting a timer and reuses a recent sample within the interval. |
+| `history` (read) | `{"limit":30}` | Return the most recent 1–60 samples (default 10), oldest first, with deltas from first to last. |
+| `snapshot` (read) | `{"from_id":42}` | Read the latest sample or specify `id`. Optionally compare with a retained `from_id` from history. Includes the largest sampled mailboxes. |
+| `wait_for_problem` (read) | `{"timeout_ms":15000}` | Wait for a new alert type since this call began. Requires active recording. Returns `problem`, `stopped` or `timeout` after at most 30 seconds of requested wait time. |
+
+Samples contain memory by category, process, port and atom counts, normal run
+queue length, mailbox sizes and HTTP p95 from retained requests in the last
+minute (null if unavailable). The recorder stores aggregate request metrics and
+process and table metadata. Alerts cover VM limits, scheduler pressure, a
+sampled mailbox of at least 100 messages and sustained growth. A second instance of an existing
+alert type does not wake a waiter. Up to 100 calls may wait per node.
+
+Each scan inspects a maximum of 10,000 processes, randomly sampled on larger
+nodes. To target less than 1% of one scheduler, the periodic delay is at
+least 100 times the last collection duration. This is a heuristic. Check
+`last_collection_ms` and `next_interval_ms` via `record` before choosing a
+timeout. With two or more retained samples, `diagnose.history` compares the
+oldest and latest recorded samples, including their timestamps. This window
+can predate the current diagnosis if recording has stopped.
+
+#### Reading a recorded incident
+
+- `ets_tables` lists the largest tables by memory, excluding the recorder’s own
+  buffer. Each entry contains the table ID, name, owner PID, row count and
+  bytes. The recorder never reads rows. `trend.ets_deltas` compares the same
+  table IDs in both snapshots. A recreated table with the same name starts
+  a separate history.
+- `top_reductions` ranks processes by work since the previous sample. It reports
+  the delta, reductions per second and share of positive deltas across matched
+  PIDs. Reductions approximate BEAM work and cannot measure CPU time directly.
+  The first sample has no ranking. A PID must appear in both samples.
+- `trends` records the four observed values and sample IDs when a metric rises
+  at every step and meets the minimum total change below. The most recent
+  sample’s trends also appear in `diagnose.history.trends`. Each trend has its
+  own window independent of the two endpoints selected for a snapshot diff.
+
+| Alert | Minimum increase over four samples |
+|---|---|
+| `memory_growth` | 10 MiB and 10% of initial BEAM memory |
+| `ets_growth` | 1 MiB and 10% for the same table |
+| `mailbox_growth` | 100 messages for the same PID |
+| `http_latency_growth` | 50 ms and 25% in HTTP p95 |
+
+Missing measurements, leaving the relevant ranking, or stopping recording
+break the sequence. An absent entry can reflect sampling or the ranking
+limit. Growth alone does not establish a leak or its cause.
 
 ## MCP Configuration
 

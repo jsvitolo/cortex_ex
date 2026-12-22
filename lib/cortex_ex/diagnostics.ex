@@ -74,17 +74,7 @@ defmodule CortexEx.Diagnostics do
         _ -> %{supervisors: [], checked: 0, skipped: 0, unsupported: 0, complete: false}
       end
 
-    vm = %{
-      memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
-      schedulers_online: :erlang.system_info(:schedulers_online),
-      run_queue:
-        normal_run_queue(:erlang.statistics(:run_queue_lengths), :erlang.system_info(:schedulers)),
-      limits:
-        Map.new(@limits, fn {name, count, max, _} ->
-          {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
-        end),
-      allocators: Allocators.collect()
-    }
+    vm = Map.put(vm_metrics(memory), :allocators, Allocators.collect())
 
     coverage = %{
       eligible: length(pids),
@@ -101,6 +91,19 @@ defmodule CortexEx.Diagnostics do
 
     report(vm, current, before, limit, extra)
     |> Map.put(:coverage, coverage)
+  end
+
+  def vm_metrics(memory) do
+    %{
+      memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
+      schedulers_online: :erlang.system_info(:schedulers_online),
+      run_queue:
+        normal_run_queue(:erlang.statistics(:run_queue_lengths), :erlang.system_info(:schedulers)),
+      limits:
+        Map.new(@limits, fn {name, count, max, _} ->
+          {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
+        end)
+    }
   end
 
   # The dirty CPU queue follows all normal queues, including those of offline schedulers.
@@ -233,7 +236,8 @@ defmodule CortexEx.Diagnostics do
   end
 
   # Reductions each process did between the samples, busiest first.
-  defp reductions(current, before) do
+  @doc false
+  def reductions(current, before) do
     deltas =
       for {pid, info} <- current,
           prev = before[pid],
