@@ -1,0 +1,296 @@
+defmodule CortexEx.Recorder do
+  @moduledoc false
+  use GenServer
+
+  alias CortexEx.Diagnostics
+
+  def start_link(opts) do
+    GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
+  end
+
+  def attach_trend(report) do
+    case GenServer.call(__MODULE__, :trend, 100) do
+      nil -> report
+      trend -> Map.put(report, :history, trend)
+    end
+  catch
+    :exit, _ -> report
+  end
+
+  @impl true
+  def init(opts) do
+    config =
+      Keyword.get_lazy(opts, :config, fn ->
+        Application.get_env(:cortex_ex, :flight_recorder, [])
+      end)
+
+    enabled = Keyword.get(config, :enabled, Application.get_env(:cortex_ex, :recorder, false))
+    interval = Keyword.get(config, :interval_ms, 10_000)
+    minutes = Keyword.get(config, :retention_minutes, 60)
+    top = Keyword.get(config, :top_processes, 20)
+
+    unless is_boolean(enabled) and interval in 1_000..60_000 and minutes in 1..1440 and
+             top in 1..50 do
+      raise ArgumentError, "invalid flight_recorder configuration"
+    end
+
+    state = %{
+      table: :ets.new(__MODULE__, [:ordered_set, :private]),
+      interval: interval,
+      retention: minutes * 60_000,
+      top: top,
+      capacity: min(3600, div(minutes * 60_000, interval) + 1),
+      timer: nil,
+      waiters: %{},
+      cost_ms: 0,
+      next_interval: interval
+    }
+
+    {:ok, if(enabled, do: schedule(state, 0), else: state)}
+  end
+
+  defp schedule(state, delay) do
+    %{state | timer: :erlang.start_timer(delay, self(), :sample)}
+  end
+
+  @impl true
+  def handle_info({:timeout, ref, :sample}, %{timer: ref} = state) do
+    state = capture(state)
+    {:noreply, schedule(state, state.next_interval)}
+  end
+
+  def handle_info({:timeout, _, :sample}, state), do: {:noreply, state}
+
+  def handle_info({:timeout, ref, :wait}, state) do
+    case Map.pop(state.waiters, ref) do
+      {nil, _} ->
+        {:noreply, state}
+
+      {{from, baseline}, rest} ->
+        GenServer.reply(from, %{status: :timeout, baseline: baseline})
+        {:noreply, %{state | waiters: rest}}
+    end
+  end
+
+  @impl true
+  def handle_call({:wait, timeout}, from, state) do
+    prune(state)
+
+    case latest(state) do
+      %{alerts: baseline} when not is_nil(state.timer) and map_size(state.waiters) < 100 ->
+        ref = :erlang.start_timer(timeout, self(), :wait)
+        {:noreply, %{state | waiters: Map.put(state.waiters, ref, {from, baseline})}}
+
+      _ when is_nil(state.timer) ->
+        {:reply, {:error, "Start record before waiting for problems"}, state}
+
+      _ ->
+        {:reply, {:error, "Recorder busy, try again shortly"}, state}
+    end
+  end
+
+  def handle_call(action, _, state) do
+    prune(state)
+    {reply, state} = request(action, state)
+    {:reply, reply, state}
+  end
+
+  # Repeated start/stop or manual snapshots cannot bypass the sampling budget.
+  defp refresh(state) do
+    case :ets.last(state.table) do
+      :"$end_of_table" ->
+        capture(state)
+
+      id ->
+        age = System.monotonic_time(:millisecond) - :ets.lookup_element(state.table, id, 2)
+        if age >= state.next_interval, do: capture(state), else: state
+    end
+  end
+
+  defp request(:capture, state) do
+    state = if state.timer, do: state, else: refresh(state)
+    request({:snapshot, nil, nil}, state)
+  end
+
+  defp request(:start, %{timer: nil} = state) do
+    state = refresh(state)
+    request(:status, schedule(state, state.next_interval))
+  end
+
+  defp request(:start, state), do: request(:status, state)
+
+  defp request(:stop, state) do
+    if state.timer, do: :erlang.cancel_timer(state.timer)
+
+    for {ref, {from, _}} <- state.waiters do
+      :erlang.cancel_timer(ref)
+      GenServer.reply(from, %{status: :stopped})
+    end
+
+    request(:status, %{state | timer: nil, waiters: %{}})
+  end
+
+  defp request(:status, state) do
+    {%{
+       running: state.timer != nil,
+       samples: :ets.info(state.table, :size),
+       capacity: state.capacity,
+       interval_ms: state.interval,
+       next_interval_ms: state.next_interval,
+       last_collection_ms: state.cost_ms,
+       retention_minutes: div(state.retention, 60_000)
+     }, state}
+  end
+
+  defp request(:trend, state) do
+    first = lookup(state, :ets.first(state.table))
+    last = latest(state)
+    trend = if first && first.id != last.id, do: diff(first, last)
+    {trend, state}
+  end
+
+  defp request({:history, limit}, state) do
+    samples = recent(state, :ets.last(state.table), limit, [])
+    trend = if length(samples) > 1, do: diff(hd(samples), List.last(samples))
+    {%{running: state.timer != nil, samples: samples, trend: trend}, state}
+  end
+
+  defp request({:snapshot, id, from}, state) do
+    sample = if id, do: lookup(state, id), else: latest(state)
+    baseline = if from, do: lookup(state, from)
+
+    cond do
+      is_nil(sample) or (from != nil and is_nil(baseline)) ->
+        {{:error, "Sample unavailable or expired. Start record first."}, state}
+
+      baseline && baseline.id > sample.id ->
+        {{:error, "from_id must not be newer than id"}, state}
+
+      true ->
+        {%{sample: sample, trend: if(baseline, do: diff(baseline, sample))}, state}
+    end
+  end
+
+  defp recent(_, :"$end_of_table", _, acc), do: acc
+  defp recent(_, _, 0, acc), do: acc
+
+  defp recent(state, id, n, acc) do
+    sample = Map.drop(lookup(state, id), [:top_processes])
+    recent(state, :ets.prev(state.table, id), n - 1, [sample | acc])
+  end
+
+  defp latest(state), do: lookup(state, :ets.last(state.table))
+
+  defp lookup(state, id) do
+    case :ets.lookup(state.table, id) do
+      [{_, _, sample}] -> sample
+      [] -> nil
+    end
+  end
+
+  defp prune(state) do
+    table = state.table
+    first = :ets.first(table)
+
+    if first != :"$end_of_table" and
+         (:ets.info(table, :size) > state.capacity or
+            System.monotonic_time(:millisecond) - :ets.lookup_element(table, first, 2) >
+              state.retention) do
+      :ets.delete(table, first)
+      prune(state)
+    end
+  end
+
+  defp diff(first, last) do
+    delta =
+      for {key, value} <- last.metrics,
+          is_number(value),
+          old = first.metrics[key],
+          is_number(old),
+          into: %{},
+          do: {key, value - old}
+
+    %{from_id: first.id, to_id: last.id, from: first.at, to: last.at, delta: delta}
+  end
+
+  defp capture(state) do
+    start = System.monotonic_time(:millisecond)
+    sample = collect(state.top)
+    :ets.insert(state.table, {sample.id, start, sample})
+    prune(state)
+
+    waiting =
+      Map.reject(state.waiters, fn {ref, {from, baseline}} ->
+        case sample.alerts -- baseline do
+          [] ->
+            false
+
+          new ->
+            :erlang.cancel_timer(ref)
+
+            GenServer.reply(from, %{
+              status: :problem,
+              sample_id: sample.id,
+              alerts: new,
+              baseline: baseline
+            })
+
+            true
+        end
+      end)
+
+    cost = System.monotonic_time(:millisecond) - start
+    # Leave at least 100 times the observed collection duration before the next scan.
+    %{state | waiters: waiting, cost_ms: cost, next_interval: max(state.interval, cost * 100)}
+  end
+
+  defp collect(top) do
+    vm = Diagnostics.vm_metrics(Map.new(:erlang.memory()))
+    pids = Process.list() |> List.delete(self()) |> Diagnostics.sample_processes()
+
+    queues =
+      for pid <- pids,
+          info = Process.info(pid, [:message_queue_len, :memory]),
+          do: {info[:message_queue_len], info[:memory], pid}
+
+    busiest = queues |> Enum.sort(:desc) |> Enum.take(top)
+
+    processes =
+      for {len, bytes, pid} <- busiest,
+          do: %{pid: inspect(pid), message_queue_len: len, memory_bytes: bytes}
+
+    metrics = %{
+      memory_bytes: vm.memory_bytes.total,
+      binary_bytes: vm.memory_bytes.binary,
+      ets_bytes: vm.memory_bytes.ets,
+      process_bytes: vm.memory_bytes.processes,
+      processes: vm.limits.process_count.used,
+      ports: vm.limits.port_count.used,
+      atoms: vm.limits.atom_table.used,
+      run_queue: vm.run_queue,
+      max_mailbox: Enum.max([0 | Enum.map(processes, & &1.message_queue_len)]),
+      http_p95_ms: http_p95()
+    }
+
+    alerts = for f <- Diagnostics.report(vm, %{}, nil, 10).findings, do: f.type
+    alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
+
+    %{
+      id: System.unique_integer([:positive, :monotonic]),
+      at: DateTime.utc_now(),
+      metrics: metrics,
+      alerts: alerts,
+      sampled_processes: length(queues),
+      top_processes: processes
+    }
+  end
+
+  defp http_p95 do
+    cutoff = DateTime.add(DateTime.utc_now(), -60)
+    events = GenServer.call(CortexEx.RequestTracker, :diagnostic_sample, 50)
+    times = for e <- events, DateTime.compare(e.timestamp, cutoff) != :lt, do: e.duration_ms
+    if times != [], do: Enum.at(Enum.sort(times), ceil(length(times) * 0.95) - 1)
+  catch
+    :exit, _ -> nil
+  end
+end

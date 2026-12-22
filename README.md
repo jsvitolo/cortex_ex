@@ -127,9 +127,9 @@ a permission level. Tools are classified in three levels:
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
-| `:write` | `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
+| `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 
 Roles: `member` (with `can_read_data` and `can_write` flags, both off by
 default) and `admin`. `can_write` includes data access, because
@@ -310,6 +310,47 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Flight recorder
+
+Recording is off by default. To start on application boot, use
+`config :cortex_ex, recorder: true` or set the following options.
+
+```elixir
+config :cortex_ex, :flight_recorder,
+  enabled: true,
+  interval_ms: 10_000,
+  retention_minutes: 60,
+  top_processes: 20
+```
+
+The detailed `enabled` setting takes precedence. The interval accepts 1–60
+seconds in milliseconds, retention accepts 1–1,440 minutes, and the mailbox
+ranking accepts 1–50 processes. Each node keeps at most 3,600 samples in
+private ETS. Expired samples are discarded on reads and collection. Restarting
+the recorder loses its history and restores the configured startup behavior.
+
+| Tool | Example arguments | Behavior |
+|---|---|---|
+| `record` (write) | `{"action":"start"}` | Start periodic recording. Other actions are `status` (default), `stop` and `capture`. Stop keeps existing samples. Capture returns a snapshot without starting a timer and reuses a recent sample within the interval. |
+| `history` (read) | `{"limit":30}` | Return the most recent 1–60 samples (default 10), oldest first, with deltas from first to last. |
+| `snapshot` (read) | `{"from_id":42}` | Read the latest sample or specify `id`. Optionally compare with a retained `from_id` from history. Includes the largest sampled mailboxes. |
+| `wait_for_problem` (read) | `{"timeout_ms":15000}` | Wait for a new alert type since this call began. Requires active recording. Returns `problem`, `stopped` or `timeout` after at most 30 seconds of requested wait time. |
+
+Samples contain memory by category, process, port and atom counts, normal run
+queue length, mailbox sizes and HTTP p95 from retained requests in the last
+minute (null if unavailable). Only aggregate request metrics and process
+metadata are stored. Alert types cover VM limits, scheduler pressure and a
+sampled mailbox of at least 100 messages. A second instance of an existing
+alert type does not wake a waiter. Up to 100 calls may wait per node.
+
+Each scan inspects a maximum of 10,000 processes, randomly sampled on larger
+nodes. To target less than 1% of one scheduler, the periodic delay is at
+least 100 times the last collection duration. This is a heuristic. Check
+`last_collection_ms` and `next_interval_ms` via `record` before choosing a
+timeout. With two or more retained samples, `diagnose.history` compares the
+oldest and latest recorded samples, including their timestamps. This window
+can predate the current diagnosis if recording has stopped.
 
 ## MCP Configuration
 

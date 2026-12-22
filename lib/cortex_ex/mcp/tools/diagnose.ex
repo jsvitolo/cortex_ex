@@ -87,6 +87,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
       |> Map.update!(:findings, &Enum.take(&1, limit))
       |> Map.put(:cache, %{hit: hit, age_ms: age})
       |> Conclusions.enrich()
+      |> CortexEx.Recorder.attach_trend()
 
     {:ok, Jason.encode!(response)}
   end
