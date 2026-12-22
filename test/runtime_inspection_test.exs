@@ -20,6 +20,7 @@ defmodule CortexEx.RuntimeInspectionTest do
     def compute(value), do: :erlang.phash2(value)
   end
 
+  @reader {:member, %{write: false, read_data: false, intrusive: false}}
   @intrusive {:member, %{write: false, read_data: false, intrusive: true}}
   @writer {:member, %{write: true, read_data: true, intrusive: false}}
 
@@ -40,28 +41,27 @@ defmodule CortexEx.RuntimeInspectionTest do
     %{pid: pid, args: args, trace: trace}
   end
 
-  test "intrusive permission is independent of write, including deep diagnosis", %{args: args} do
-    for tool <- ["profile", "trace_calls", "call_latency"] do
-      refute Enum.any?(Tools.list_for(@writer), &(&1.name == tool))
-      assert {:error, {:forbidden, :intrusive}} = Tools.call(tool, args, @writer)
+  test "only active operations require intrusive access, even for writers", %{args: args} do
+    for perms <- [@reader, @writer], name <- ~w(trace_calls call_latency force_gc) do
+      refute Enum.any?(Tools.list_for(perms), &(&1.name == name))
+      assert {:error, {:forbidden, :intrusive}} = Tools.call(name, args, perms)
+
+      assert "reason" in Enum.find(Tools.list_for(@intrusive), &(&1.name == name)).inputSchema.required
     end
 
-    assert {:error, {:forbidden, :intrusive}} = Tools.call("diagnose", %{"deep" => true}, @writer)
     assert {:error, {:forbidden, :write}} = Tools.call("project_eval", %{}, @intrusive)
+  end
 
-    schema = fn perms ->
-      Enum.find(Tools.list_for(perms), &(&1.name == "diagnose")).inputSchema.properties
-    end
-
-    refute Map.has_key?(schema.(@writer), :deep)
-    assert Map.has_key?(schema.(@intrusive), :deep)
+  test "members can sample without a reason, with no cache contamination", %{args: args} do
+    schemas = Map.new(Tools.list_for(@reader), &{&1.name, &1.inputSchema})
+    assert schemas["diagnose"].properties.deep.default == false
+    assert schemas["profile"].required == ["pid"]
+    assert schemas["hot_spots"].required == []
+    args = Map.delete(args, "reason")
+    assert {:ok, _} = Tools.call("profile", args, @reader)
 
     assert {:ok, json} =
-             Tools.call(
-               "diagnose",
-               Map.merge(args, %{"deep" => true, "quick" => true}),
-               @intrusive
-             )
+             Tools.call("diagnose", Map.merge(args, %{"deep" => true, "quick" => true}), @reader)
 
     assert %{"profile" => %{"samples" => n}} = Jason.decode!(json)
     assert n > 0
@@ -90,13 +90,44 @@ defmodule CortexEx.RuntimeInspectionTest do
       assert {:error, _} = Tools.call("trace_calls", Map.merge(trace, changes))
     end
 
-    assert {:error, "reason" <> _} =
-             Tools.call("diagnose", %{"deep" => true, "pid" => inspect(pid)})
+    for {tool, input} <- [
+          {"trace_calls", trace},
+          {"call_latency", args},
+          {"force_gc", Map.take(args, ["pid"])}
+        ] do
+      assert {:error, "reason" <> _} = Tools.call(tool, Map.delete(input, "reason"), @intrusive)
+    end
+
+    for input <- [
+          %{"pid" => "all"},
+          %{"duration_ms" => 500},
+          %{"reason" => " "},
+          %{"reason" => nil}
+        ] do
+      assert {:error, _} =
+               Tools.call(
+                 "force_gc",
+                 Map.merge(Map.delete(args, "duration_ms"), input),
+                 @intrusive
+               )
+    end
+
+    for tool <- ~w(profile hot_spots diagnose) do
+      assert {:error, _} = Tools.call(tool, %{"force_gc" => true}, :admin)
+    end
+
+    assert {:error, _} =
+             Tools.call(
+               "diagnose",
+               Map.merge(args, %{"deep" => true, "force_gc" => true}),
+               :admin
+             )
 
     mon = Process.monitor(pid)
     send(pid, :stop)
     assert_receive {:DOWN, ^mon, _, _, _}
     assert {:error, _} = Tools.call("profile", args)
+    assert {:error, _} = Tools.call("force_gc", Map.delete(args, "duration_ms"), @intrusive)
   end
 
   test "sampling reports waiting time separately from work", %{args: args} do
@@ -117,6 +148,9 @@ defmodule CortexEx.RuntimeInspectionTest do
       {CortexEx.RuntimeInspection, self()},
       fn ->
         assert {:error, "A runtime inspection is already running"} = Tools.call("profile", args)
+
+        assert {:error, "A runtime inspection is already running"} =
+                 Tools.call("force_gc", Map.delete(args, "duration_ms"), @intrusive)
       end,
       [node()],
       0
@@ -124,6 +158,26 @@ defmodule CortexEx.RuntimeInspectionTest do
   end
 
   if Code.ensure_loaded?(:trace) do
+    test "a passive profile cannot trigger GC, an authorized request triggers a major GC", %{
+      pid: pid,
+      args: args
+    } do
+      session = :trace.session_create(:observe_gc, self(), [])
+
+      try do
+        :trace.process(session, pid, true, [:garbage_collection])
+        gc = Map.delete(args, "duration_ms")
+        assert {:ok, _} = Tools.call("profile", Map.delete(args, "reason"), @reader)
+        assert {:error, {:forbidden, :intrusive}} = Tools.call("force_gc", gc, @writer)
+        refute_receive {:trace, ^pid, :gc_major_start, _}, 30
+        assert {:ok, json} = Tools.call("force_gc", gc, @intrusive)
+        assert %{"type" => "major", "completed" => true} = Jason.decode!(json)
+        assert_receive {:trace, ^pid, :gc_major_start, _}, 500
+      after
+        :trace.session_destroy(session)
+      end
+    end
+
     test "trace ends at the event limit without arguments or disturbing an existing trace", %{
       pid: pid,
       trace: trace
@@ -162,7 +216,7 @@ defmodule CortexEx.RuntimeInspectionTest do
     end
   end
 
-  test "grant, revocation, success and denied deep calls are audited", %{args: args} do
+  test "passive reads and GC attempts are audited across permission changes", %{args: args} do
     Application.put_env(:cortex_ex, :store, Memory)
     Audit.flush()
     Memory.reset()
@@ -187,8 +241,17 @@ defmodule CortexEx.RuntimeInspectionTest do
       )
     end
 
-    assert request.("diagnose", Map.put(args, "deep", true))["result"]["isError"]
+    gc = Map.delete(args, "duration_ms")
+
+    refute request.(
+             "diagnose",
+             Map.merge(args, %{"deep" => true, "quick" => true}) |> Map.delete("reason")
+           )["result"]["isError"]
+
+    assert request.("force_gc", gc)["result"]["isError"]
     {:ok, _} = Users.set_can_intrusive(email, true, "admin@example.org")
+    assert request.("force_gc", Map.delete(gc, "reason"))["result"]["isError"]
+    refute request.("force_gc", gc)["result"]["isError"]
     refute request.("profile", args)["result"]["isError"]
 
     refute request.("hot_spots", %{"reason" => "INC-43", "duration_ms" => 200})["result"][
@@ -196,10 +259,20 @@ defmodule CortexEx.RuntimeInspectionTest do
            ]
 
     {:ok, _} = Users.set_can_intrusive(email, false, "admin@example.org")
+    assert request.("force_gc", gc)["result"]["isError"]
     assert request.("trace_calls", args)["result"]["isError"]
     assert request.("call_latency", args)["result"]["isError"]
     Audit.flush()
     records = Memory.audits()
+    attempts = Enum.filter(records, &(&1[:tool_name] == "force_gc"))
+    assert Enum.map(attempts, & &1.result_status) == ["denied", "error", "ok", "denied"]
+
+    assert Enum.at(attempts, 2).metadata == %{
+             requested: "force_gc",
+             enabled: ["force_gc"],
+             reason: "INC-42",
+             access: :intrusive
+           }
 
     assert Enum.any?(
              records,
@@ -221,7 +294,11 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert Enum.any?(
              records,
              &match?(
-               %{tool_name: "diagnose", result_status: "denied", metadata: %{enabled: []}},
+               %{
+                 tool_name: "diagnose",
+                 result_status: "ok",
+                 metadata: %{enabled: ["profile"], reason: nil, access: :read}
+               },
                &1
              )
            )

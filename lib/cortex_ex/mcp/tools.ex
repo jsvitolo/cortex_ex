@@ -37,25 +37,10 @@ defmodule CortexEx.MCP.Tools do
 
   @doc "Tools visible to a caller with the given permissions."
   def list_for(permissions) do
-    tools = Enum.filter(list_all(), &allowed?(permissions, &1.access))
-
-    if allowed?(permissions, :intrusive) do
-      Enum.map(tools, fn
-        %{name: "diagnose"} = tool -> CortexEx.MCP.Tools.Diagnose.with_deep_schema(tool)
-        tool -> tool
-      end)
-    else
-      tools
-    end
+    Enum.filter(list_all(), &allowed?(permissions, &1.access))
   end
 
   def call(name, arguments), do: call(name, arguments, :admin)
-
-  def call("diagnose", %{"deep" => true} = args, permissions) do
-    if allowed?(permissions, :intrusive),
-      do: CortexEx.MCP.Tools.Diagnose.deep(args),
-      else: {:error, {:forbidden, :intrusive}}
-  end
 
   def call(name, arguments, permissions) do
     case Enum.find(list_all(), &(&1.name == name)) do

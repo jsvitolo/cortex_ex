@@ -129,16 +129,15 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `call_latency`, `profile`, `diagnose` with `deep: true` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `call_latency`, `force_gc` | members with `can_intrusive` |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
 use; `tools/call` re-enforces, and a denied call says which access is missing;
-removal or demotion applies on the next request. Node-wide `hot_spots`
-sampling also requires `:intrusive` access.
+removal or demotion applies on the next request.
 
 Before returning a term, `genserver_state`, `ets_lookup`, `live_view_assigns`,
 `get_config` and `app_config` replace values stored under credential-looking
@@ -317,12 +316,11 @@ means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
 
 ### Finding hot functions
 
-Use `hot_spots` to discover busy processes without a PID. It requires an
-reason for the audit log and `can_intrusive` or admin access, like `profile`. Example MCP
+Members can use `hot_spots` to discover busy processes without a PID. Example MCP
 `tools/call` parameters follow.
 
 ```json
-{"name":"hot_spots","arguments":{"duration_ms":1500,"limit":10,"reason":"INC-43"}}
+{"name":"hot_spots","arguments":{"duration_ms":1500,"limit":10}}
 ```
 
 Discovery compares reductions twice within the requested window. It samples
@@ -358,7 +356,7 @@ For PID-based tools, replace the example PID with a live local PID from a findin
 These examples show the `params` object for MCP `tools/call`.
 
 ```json
-{"name":"profile","arguments":{"pid":"#PID<0.123.0>","reason":"INC-42","duration_ms":500}}
+{"name":"profile","arguments":{"pid":"#PID<0.123.0>","duration_ms":500}}
 ```
 
 `profile` samples the current function, status and reductions about every
@@ -366,7 +364,7 @@ These examples show the `params` object for MCP `tools/call`.
 counts to interpret the samples. They do not measure CPU utilization.
 
 ```json
-{"name":"diagnose","arguments":{"deep":true,"pid":"#PID<0.123.0>","reason":"INC-42"}}
+{"name":"diagnose","arguments":{"deep":true,"pid":"#PID<0.123.0>"}}
 ```
 
 Deep diagnosis runs the usual checks first, then adds a fresh `profile` to
@@ -383,14 +381,31 @@ default 20), on target exit or at the deadline. Choose low-volume functions.
 A busy function can generate events faster than the tracer can consume them.
 
 One inspection runs per node. Overlapping requests fail immediately.
-`duration_ms` ranges from 50 to 3000 and defaults to 500. Each request
-requires a reason of 1–256 characters. Use an incident ID and omit secrets.
-MCP audits include the reason, requested operation and result.
+Sampling and tracing accept `duration_ms` from 50 to 3000 and default to
+500. Passive profiling, hot spots and deep diagnosis are available to all
+members. These operations read process metadata without enabling tracing
+or requesting a collection. A reason is optional for passive sampling.
 
-Grant `can_intrusive` in the admin UI. Write access alone does not authorize
-these tools, though `project_eval` already allows arbitrary code execution.
-With authentication disabled, requests retain admin access and inspection
-audits use the actor `unauthenticated`.
+### Intrusive operations
+
+Grant `can_intrusive` in the admin UI to allow `trace_calls`, `call_latency`
+and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
+ID and omit secrets. MCP inspection audits record the actor, operation,
+access level, reason when supplied, and outcome, including denials.
+Write access alone does not authorize these tools, though `project_eval`
+already allows arbitrary code execution. With authentication disabled,
+requests retain admin access and audits use the actor `unauthenticated`.
+
+To explicitly request a major garbage collection on one live local PID,
+use a separate MCP call. This can pause the target.
+
+```json
+{"name":"force_gc","arguments":{"pid":"#PID<0.123.0>","reason":"INC-42"}}
+```
+
+The tool waits up to one second for confirmation. A timeout leaves completion
+unknown and the VM can still run the request. Avoid automatic retries.
+No passive tool schedules GC, even for admins.
 
 ### GenServer call latency
 

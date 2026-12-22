@@ -87,10 +87,10 @@ defmodule CortexEx.HotSpotsTest do
            )
   end
 
-  test "write access alone cannot discover or run hot_spots" do
-    writer = {:member, %{write: true, read_data: true, intrusive: false}}
-    refute Enum.any?(Tools.list_for(writer), &(&1.name == "hot_spots"))
-    assert {:error, {:forbidden, :intrusive}} = Tools.call("hot_spots", @args, writer)
+  test "members can discover and run passive sampling without a reason" do
+    reader = {:member, %{write: false, read_data: false, intrusive: false}}
+    assert Enum.any?(Tools.list_for(reader), &(&1.name == "hot_spots"))
+    assert {:ok, _} = Tools.call("hot_spots", Map.delete(@args, "reason"), reader)
   end
 
   test "input is bounded and uses the shared inspection lock" do

@@ -134,7 +134,7 @@ footer{padding:30px 0;font-size:14px}
 <details id="hot_spots" data-p="Alta">
 <summary><span class="num">02</span><span class="title"><code>hot_spots</code><b>Funções que mais ocupam a BEAM</b><span class="question">Quais funções investigar quando o uso de CPU sobe e ainda não temos um PID?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#hot_spots">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read</span><a href="#hot_spots">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Selecionar processos pela variação de reduções e amostrar pilhas. Classificar tempo próprio e inclusivo estimados, separar GC e espera e destacar o primeiro frame da aplicação. Registrar tendências agregadas no Flight Recorder.</p></div>
 <div><b>Dependências e cuidados</b><p>Reusar profile, top_reductions e os limites de RuntimeInspection. Limitar PIDs, profundidade e janela. Expor cobertura e amostras perdidas.</p></div>
@@ -146,13 +146,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="binary_leak" data-p="Alta">
 <summary><span class="num">03</span><span class="title"><code>binary_leak</code><b>Retenção de memória e binários</b><span class="question">Quais processos mantêm memória alocada depois que a carga diminui?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read + intrusive</span><a href="#binary_leak">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read</span><a href="#binary_leak">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Cruzar memory_breakdown, heap_growth, gc_pressure e native_memory com referências a binários, tamanho das tabelas ETS e histórico. Sinalizar candidatos a retenção e sugerir quando avaliar binary.copy.</p></div>
-<div><b>Dependências e cuidados</b><p>Começar pela coleta passiva. Distinguir memória compartilhada de memória exclusiva e registrar a origem do RSS. Reservar GC forçado para um PID autorizado com motivo explícito.</p></div>
+<div><b>Dependências e cuidados</b><p>Começar pela coleta passiva. Distinguir memória compartilhada de memória exclusiva e registrar a origem do RSS. Manter a leitura passiva. Solicitar GC apenas com a ferramenta separada <code>force_gc</code>, um PID local, permissão intrusiva e motivo explícito.</p></div>
 <div><b>Como validar</b><p>Comparar um sub-binário retido com uma cópia independente. Evitar somar o mesmo binário várias vezes. Uma divergência de RSS isolada não comprova vazamento.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;","force_gc":false}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;"}}</code></pre>
 </div>
 </details>
 <details id="vm_config" data-p="Alta">
@@ -257,7 +257,7 @@ footer{padding:30px 0;font-size:14px}
 <details id="profile" data-p="Alta">
 <summary><span class="num">M02</span><span class="title"><code>profile</code><b>Perfil detalhado por função</b><span class="question">Quanto custa uma função específica?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#profile">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read para amostragem e intrusive para tracing</span><a href="#profile">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Adicionar escopo por módulo, função ou PID ao perfil atual, com contagens, árvore de chamadas, tempo próprio e alocações quando disponíveis.</p></div>
 <div><b>Dependências e cuidados</b><p>Detectar capacidades de tracing por versão do OTP. Evitar duplicar custos em chamadas aninhadas.</p></div>
