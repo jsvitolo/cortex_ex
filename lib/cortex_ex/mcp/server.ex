@@ -105,8 +105,9 @@ defmodule CortexEx.MCP.Server do
   defp permissions(nil), do: :admin
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
 
+  defp inspection("hot_spots", _), do: "hot_spots"
   defp inspection("diagnose", %{"deep" => true}), do: "profile"
-  defp inspection(name, _) when name in ["trace_calls", "profile", "hot_spots"], do: name
+  defp inspection(name, _) when name in ["trace_calls", "profile"], do: name
   defp inspection(_, _), do: nil
 
   defp audit(nil, name, arguments, result) do

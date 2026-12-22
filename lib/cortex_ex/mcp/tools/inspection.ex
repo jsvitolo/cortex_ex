@@ -34,19 +34,6 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def tools do
     [
       %{
-        name: "trace_calls",
-        access: :intrusive,
-        description:
-          "Trace one exact function on one local PID in an isolated OTP 27+ session. Returns callers and timestamps without arguments or return values.",
-        inputSchema: %{
-          type: "object",
-          additionalProperties: false,
-          properties: Map.merge(@common, @trace),
-          required: ~w(pid reason module function arity)
-        },
-        callback: &call(:trace, &1)
-      },
-      %{
         name: "hot_spots",
         access: :intrusive,
         description: """
@@ -61,6 +48,19 @@ defmodule CortexEx.MCP.Tools.Inspection do
           required: ~w(reason)
         },
         callback: &call(:hot_spots, &1)
+      },
+      %{
+        name: "trace_calls",
+        access: :intrusive,
+        description:
+          "Trace one exact function on one local PID in an isolated OTP 27+ session. Returns callers and timestamps without arguments or return values.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: Map.merge(@common, @trace),
+          required: ~w(pid reason module function arity)
+        },
+        callback: &call(:trace, &1)
       },
       %{
         name: "profile",

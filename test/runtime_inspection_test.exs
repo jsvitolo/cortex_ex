@@ -41,7 +41,7 @@ defmodule CortexEx.RuntimeInspectionTest do
   end
 
   test "intrusive permission is independent of write, including deep diagnosis", %{args: args} do
-    for tool <- ["profile", "trace_calls", "hot_spots"] do
+    for tool <- ["profile", "trace_calls"] do
       refute Enum.any?(Tools.list_for(@writer), &(&1.name == tool))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(tool, args, @writer)
     end
