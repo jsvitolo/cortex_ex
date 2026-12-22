@@ -130,7 +130,7 @@ a permission level. The four access levels are listed below.
 | Level | Tools | Who |
 |---|---|---|
 | `:read` | Metadata and introspection: `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
 
@@ -313,6 +313,42 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Offline crash dump diagnostics
+
+Run `crash_dump` on a healthy CortexEx instance with access to a saved
+`erl_crash.dump`. The original BEAM can remain offline. Configure an ID for
+each file in the analyzing instance, for example in `runtime.exs`.
+
+```elixir
+config :cortex_ex, crash_dumps: %{"incident-42" => "/srv/incidents/42/erl_crash.dump"}
+```
+
+Use absolute paths to regular files in an operator-controlled, read-only
+directory. Symlinks are rejected. Protect the original dump as sensitive data.
+The MCP tool accepts only a configured ID (1–64 ASCII letters, digits,
+underscores or hyphens). It requires `:read_data`. Audit entries omit all
+arguments, including the ID, even when the call fails.
+
+```json
+{"name":"crash_dump","arguments":{"dump_id":"incident-42"}}
+```
+
+- Check `coverage` first. `complete` means the reader reached `=end`.
+  A missing marker, an abort or a scan limit can leave only partial evidence.
+  Missing sections can also mean no resources of that type were present.
+- `evidence.declared_cause` classifies the slogan without returning its
+  text. An allocation failure alone cannot identify a leak. Review
+  `memory_bytes` and the five highest entries in each ranking. ETS sizes
+  and process stack plus heap sizes are in words. Mailbox lengths count
+  messages. Stack summaries classify up to eight recognized return frames.
+- `hypotheses` suggests follow-up checks. The reader omits message contents,
+  heap terms, environment variables, table names and raw stack text.
+
+A monitored worker reads 16 KiB chunks with a 64 MiB cap and a two-second
+scan budget. It skips lines over 1,024 bytes. A hard timeout after 2.5 seconds
+or a worker heap limit can prevent any report. Large dumps often place
+stacks beyond the scanned prefix.
 
 ### Cluster diagnostics
 

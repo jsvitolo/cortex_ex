@@ -206,13 +206,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="crash_dump" data-p="Média">
 <summary><span class="num">08</span><span class="title"><code>crash_dump</code><b>Análise pós-falha</b><span class="question">O que causou a queda quando o nó já não responde?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read_data</span><a href="#crash_dump">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read_data</span><a href="diagnose.html#crash-dump">Guia de uso</a><a href="#crash_dump">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Analisar erl_crash.dump offline, resumir causa declarada, pilhas, processos, filas, ETS, memória e portas. Marcar trechos ausentes e separar evidências de hipóteses.</p></div>
 <div><b>Dependências e cuidados</b><p>Criar leitor incremental com limite de bytes e tempo em um processo separado. Usar identificadores de arquivos autorizados. Omitir mensagens, credenciais e conteúdo de heap.</p></div>
 <div><b>Como validar</b><p>Analisar dumps de falta de memória e arquivos truncados sem iniciar o nó original. Conferir que valores sensíveis não chegam à saída nem à auditoria.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"crash_dump","arguments":{"dump_id":"incidente-42"}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"crash_dump","arguments":{"dump_id":"incidente-42"}}</code></pre>
 </div>
 </details>
 <details id="socket_tuning" data-p="Média">

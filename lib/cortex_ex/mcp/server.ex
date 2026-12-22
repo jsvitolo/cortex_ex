@@ -54,7 +54,7 @@ defmodule CortexEx.MCP.Server do
 
     case permissions(identity) do
       :denied ->
-        if Inspection.audit_operation(name, arguments),
+        if name == "crash_dump" or Inspection.audit_operation(name, arguments),
           do: audit(identity, name, arguments, {:error, {:forbidden, :membership}})
 
         unauthorized(req)
@@ -105,6 +105,12 @@ defmodule CortexEx.MCP.Server do
   # nil identity means auth is disabled (open/dev mode) — full access.
   defp permissions(nil), do: :admin
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
+
+  # Never persist a submitted ID, path or unexpected arguments, even on denial.
+  defp audit(identity, "crash_dump", _, result) do
+    actor = if identity, do: identity.email, else: "unauthenticated"
+    audit_call(actor, "crash_dump", %{}, result)
+  end
 
   defp audit(nil, name, arguments, result) do
     if Inspection.audit_operation(name, arguments),
