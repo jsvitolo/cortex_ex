@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,21 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="cluster">
+<h2>Qual nó está se comportando de forma diferente?</h2>
+<p>Por padrão, <code>cluster</code> consulta apenas o nó local. Para comparar nós em um cluster BEAM de confiança, configure os nomes exatos em cada participante. A ferramenta usa conexões visíveis existentes. Cada par precisa se autorizar mutuamente.</p>
+<pre><code>config :cortex_ex, cluster_nodes: ["app@host1", "app@host2", "app@host3"]</code></pre>
+<p>A consulta remota exige identidade MCP verificada. O destino confia no e-mail informado pelo nó de origem e verifica a permissão de leitura na própria lista de usuários. O token permanece na origem.</p>
+<pre><code>{"name":"cluster","arguments":{"action":"compare","timeout_ms":1500}}</code></pre>
+<ol>
+<li>Confira <code>partial</code>, <code>omitted_nodes</code> e o status de cada nó. A seleção padrão inclui o nó local e até sete pares. A ferramenta consulta até quatro nós por vez. O prazo de 100 a 3.000 ms vale para cada nó.</li>
+<li>Em <code>comparison</code>, compare os máximos de memória, processos, fila de execução por scheduler e maior caixa de mensagens entre até 10.000 processos amostrados. Consulte <code>history</code> para ver até quatro amostras do Flight Recorder e a variação entre a primeira e a última. A consulta não inicia uma gravação.</li>
+<li>Use <code>snapshot</code> para ver as medições individuais ou <code>diagnose</code> para incluir os tipos e a gravidade dos achados rápidos. Confira a idade do cache e <code>sample_spread_ms</code>, que também reflete diferenças entre relógios.</li>
+<li>Em <code>links</code>, compare <code>in_count</code> e <code>out_count</code> entre leituras. São contadores do transporte, sujeitos a reinício em uma reconexão. <code>asymmetric_links</code> exige observações divergentes de dois nós que responderam. Um timeout isolado não confirma uma partição.</li>
+</ol>
+<pre><code>{"name":"cluster","arguments":{"action":"diagnose","nodes":["app@host1","app@host2"],"timeout_ms":2000}}</code></pre>
+<p>Se aparecer <code>denied</code>, confira a identidade, a permissão no destino e as listas dos dois nós. <code>not_connected</code> indica ausência de conexão visível. <code>incompatible</code> indica protocolos incompatíveis. Um nó sem o receptor pode retornar <code>timeout</code>. Diferenças de versão aparecem em <code>version_differences</code>.</p>
 </section>
 <section id="bandit">
 <h2>Por que clientes não conseguem se conectar apesar das respostas rápidas?</h2>

@@ -60,7 +60,7 @@ defmodule CortexEx.MCP.Server do
         unauthorized(req)
 
       perms ->
-        result = Tools.call(name, arguments, perms)
+        result = Tools.call(name, arguments, perms, identity)
         audit(identity, name, arguments, result)
 
         case result do

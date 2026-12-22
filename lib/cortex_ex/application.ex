@@ -23,6 +23,7 @@ defmodule CortexEx.Application do
         CortexEx.Diagnostics.Cache,
         CortexEx.Recorder,
         CortexEx.Users.Cache,
+        CortexEx.Cluster,
         CortexEx.Audit
       ] ++ auth_children()
 

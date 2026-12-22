@@ -15,6 +15,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Requests,
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.Diagnose,
+    CortexEx.MCP.Tools.Cluster,
     CortexEx.MCP.Tools.Inspection,
     CortexEx.MCP.Tools.Memory,
     CortexEx.MCP.Tools.VMConfig,
@@ -46,14 +47,19 @@ defmodule CortexEx.MCP.Tools do
 
   def call(name, arguments), do: call(name, arguments, :admin)
 
-  def call(name, arguments, permissions) do
+  def call(name, arguments, permissions), do: call(name, arguments, permissions, nil)
+
+  def call(name, arguments, permissions, identity) do
     case Enum.find(list_all(), &(&1.name == name)) do
       nil ->
         {:error, "Unknown tool: #{name}"}
 
       tool ->
         if allowed?(permissions, tool.access) do
-          tool.callback.(arguments)
+          case tool.callback do
+            fun when is_function(fun, 2) -> fun.(arguments, identity)
+            fun -> fun.(arguments)
+          end
         else
           {:error, {:forbidden, tool.access}}
         end
