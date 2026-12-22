@@ -26,35 +26,30 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         inputSchema: %{
           type: "object",
           additionalProperties: false,
-          properties: %{
-            quick: %{type: "boolean", default: false, description: "Take a single sample."},
-            limit: %{
-              type: "integer",
-              minimum: 1,
-              maximum: @max_limit,
-              default: 10,
-              description: "Maximum findings to return."
-            }
-          }
+          properties:
+            Map.merge(Inspection.common(), %{
+              deep: %{
+                type: "boolean",
+                default: false,
+                description:
+                  "Add an uncached passive profile. Requires pid. Never traces or forces GC."
+              },
+              quick: %{type: "boolean", default: false, description: "Take a single sample."},
+              limit: %{
+                type: "integer",
+                minimum: 1,
+                maximum: @max_limit,
+                default: 10,
+                description: "Maximum findings to return."
+              }
+            })
         },
         callback: &diagnose/1
       }
     ]
   end
 
-  def with_deep_schema(tool) do
-    update_in(tool, [:inputSchema, :properties], fn properties ->
-      properties
-      |> Map.merge(Inspection.common())
-      |> Map.put(:deep, %{
-        type: "boolean",
-        default: false,
-        description: "Add an uncached profile of one PID. Requires pid and reason."
-      })
-    end)
-  end
-
-  def deep(args) do
+  def diagnose(%{"deep" => true} = args) do
     {base, inspection} = Map.split(args, ["quick", "limit"])
 
     with {:ok, options} <- options(base),

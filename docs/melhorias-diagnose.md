@@ -187,34 +187,24 @@ qualquer processo.
 
 ### 4. Verificações que alteram o node, com permissão separada e motivo
 
-**Implementação parcial.** O admin pode conceder `can_intrusive`. As ferramentas
-`trace_calls` e `profile` exigem um PID local e um motivo registrado na auditoria.
-O `diagnose` com `deep: true` inclui uma nova amostragem desse PID após as
-verificações normais. Cada inspeção dura até 3 segundos e o tracing retorna
-até 100 chamadas. GC forçado, microstate accounting e rastreamento de mensagens
-continuam fora desta versão.
+**Leitura passiva.** Qualquer membro pode usar `profile`, `hot_spots` e
+`diagnose` com `deep: true`. O modo profundo exige um PID local e acrescenta
+uma amostra nova ao diagnóstico, fora do cache. O motivo é opcional.
+A amostragem não ativa tracing nem solicita coleta de lixo.
 
-**Problema.** As verificações mais fortes do otp_debug_mcp alteram o node:
-forçar GC (vazamento de binários), ligar microstate accounting (uso real de
-CPU) e tracing (quem manda mensagens para um processo). No otp_debug_mcp, quem
-autoriza é a própria pessoa que investiga.
+**Operações intrusivas.** `trace_calls`, `call_latency` e `force_gc` exigem
+`can_intrusive` ou acesso de administrador e um `reason` de 1 a 256 caracteres.
+A permissão de escrita por si só não concede acesso a essas ferramentas.
+O servidor verifica o acesso a cada chamada e registra tentativas negadas.
 
-**Proposta.**
+**Coleta de lixo.** A ferramenta `force_gc` solicita uma coleta completa em
+um único PID local. Isso pode pausar o processo. A ferramenta aguarda a
+confirmação por até um segundo. A VM ainda pode executar o pedido após o
+prazo, portanto evite repetir a chamada automaticamente.
 
-- Novo nível de acesso `:intrusive`, com a flag por pessoa `can_intrusive`, dada
-  pelo admin.
-- O `diagnose` ganha a opção `deep: true`, que roda essas verificações. Ela
-  exige o argumento `reason`, com o motivo.
-- Cada verificação tem limite de tempo (tracing por poucos segundos, com limite
-  de mensagens) e desliga sozinha.
-
-**Permissão.** Nova: `:intrusive`.
-
-**Auditoria.** O `reason` e a lista do que foi ligado no node vão para
-`metadata` da entrada de auditoria.
-
-**Pronto quando.** `deep: true` sem `can_intrusive` é negado e registrado como
-`denied`; sem `reason`, devolve erro.
+**Validação.** Verificar listagem e execução com e sem permissão, auditar
+concessão e revogação e observar o processo de teste para confirmar que a
+leitura passiva e uma tentativa negada não solicitam GC.
 
 ### 5. Acesso temporário de emergência
 

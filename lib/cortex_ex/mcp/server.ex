@@ -4,6 +4,7 @@ defmodule CortexEx.MCP.Server do
   alias CortexEx.Audit
   alias CortexEx.Identity
   alias CortexEx.MCP.Tools
+  alias CortexEx.MCP.Tools.Inspection
   alias CortexEx.Users
 
   def handle_request(req), do: handle_request(req, nil)
@@ -53,8 +54,8 @@ defmodule CortexEx.MCP.Server do
 
     case permissions(identity) do
       :denied ->
-        if inspection(name, arguments),
-          do: audit(identity, name, arguments, {:error, {:forbidden, :intrusive}})
+        if Inspection.audit_operation(name, arguments),
+          do: audit(identity, name, arguments, {:error, {:forbidden, :membership}})
 
         unauthorized(req)
 
@@ -105,13 +106,10 @@ defmodule CortexEx.MCP.Server do
   defp permissions(nil), do: :admin
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
 
-  defp inspection("hot_spots", _), do: "hot_spots"
-  defp inspection("diagnose", %{"deep" => true}), do: "profile"
-  defp inspection(name, _) when name in ["trace_calls", "profile", "call_latency"], do: name
-  defp inspection(_, _), do: nil
-
   defp audit(nil, name, arguments, result) do
-    if inspection(name, arguments), do: audit_call("unauthenticated", name, arguments, result)
+    if Inspection.audit_operation(name, arguments),
+      do: audit_call("unauthenticated", name, arguments, result)
+
     :ok
   end
 
@@ -126,11 +124,11 @@ defmodule CortexEx.MCP.Server do
         {:error, _} -> :error
       end
 
-    case inspection(name, arguments) do
+    case Inspection.audit_operation(name, arguments) do
       nil ->
         Audit.tool_call(email, name, arguments, status)
 
-      kind ->
+      {kind, access} ->
         args =
           if is_map(arguments),
             do: Map.take(arguments, ~w(reason pid duration_ms module function arity limit deep)),
@@ -141,6 +139,7 @@ defmodule CortexEx.MCP.Server do
         metadata = %{
           reason: reason,
           requested: kind,
+          access: access,
           enabled: if(status == :ok, do: [kind], else: [])
         }
 

@@ -4,6 +4,20 @@ defmodule CortexEx.MCP.Tools.Inspection do
   alias CortexEx.MCP.Tools.Runtime
   alias CortexEx.RuntimeInspection
 
+  # One policy for discovery, dispatch, audit classification and required reasons.
+  @access %{
+    profile: :read,
+    hot_spots: :read,
+    trace_calls: :intrusive,
+    call_latency: :intrusive,
+    force_gc: :intrusive
+  }
+  @by_name Map.new(@access, fn {mode, access} -> {Atom.to_string(mode), access} end)
+
+  def audit_operation("diagnose", %{"deep" => true}), do: {"profile", @access.profile}
+  def audit_operation(name, _) when is_map_key(@by_name, name), do: {name, @by_name[name]}
+  def audit_operation(_, _), do: nil
+
   @common %{
     pid: %{type: "string", description: "Live local PID such as #PID<0.123.0>"},
     reason: %{
@@ -14,6 +28,8 @@ defmodule CortexEx.MCP.Tools.Inspection do
     },
     duration_ms: %{type: "integer", minimum: 50, maximum: 3000, default: 500}
   }
+  @gc Map.take(@common, [:pid, :reason])
+  @gc_timeout 1000
   @trace %{
     module: %{type: "string", description: "Loaded module such as MyApp.Worker or lists"},
     function: %{type: "string"},
@@ -35,7 +51,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     [
       %{
         name: "hot_spots",
-        access: :intrusive,
+        access: @access.hot_spots,
         description: """
         Discover busy local processes by reduction deltas and sample their stacks.
         Returns own and inclusive active samples, stacks, waiting, GC and coverage.
@@ -45,13 +61,28 @@ defmodule CortexEx.MCP.Tools.Inspection do
           type: "object",
           additionalProperties: false,
           properties: @hot_spots,
-          required: ~w(reason)
+          required: []
         },
         callback: &call(:hot_spots, &1)
       },
       %{
+        name: "force_gc",
+        access: @access.force_gc,
+        description: """
+        Request a major garbage collection for one live local PID. May pause the
+        target. Requires an audit reason. A timeout does not cancel the request.
+        """,
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @gc,
+          required: ~w(pid reason)
+        },
+        callback: &call(:force_gc, &1)
+      },
+      %{
         name: "trace_calls",
-        access: :intrusive,
+        access: @access.trace_calls,
         description:
           "Trace one exact function on one local PID in an isolated OTP 27+ session. Returns callers and timestamps without arguments or return values.",
         inputSchema: %{
@@ -60,11 +91,11 @@ defmodule CortexEx.MCP.Tools.Inspection do
           properties: Map.merge(@common, @trace),
           required: ~w(pid reason module function arity)
         },
-        callback: &call(:trace, &1)
+        callback: &call(:trace_calls, &1)
       },
       %{
         name: "call_latency",
-        access: :intrusive,
+        access: @access.call_latency,
         description: """
         Measure one local GenServer on supported OTP 27+ runtimes. Separate mailbox wait
         from time to direct reply in microseconds by operation tag (p50, p95, max).
@@ -81,14 +112,14 @@ defmodule CortexEx.MCP.Tools.Inspection do
       },
       %{
         name: "profile",
-        access: :intrusive,
+        access: @access.profile,
         description:
           "Sample a local PID every 10 ms. Return frequent current functions, process statuses and reduction delta. Includes waiting time.",
         inputSchema: %{
           type: "object",
           additionalProperties: false,
           properties: @common,
-          required: ~w(pid reason)
+          required: ~w(pid)
         },
         callback: &call(:profile, &1)
       }
@@ -104,19 +135,21 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def prepare(mode, args) when is_map(args) do
     props =
       case mode do
-        :trace -> Map.merge(@common, @trace)
+        :force_gc -> @gc
+        :trace_calls -> Map.merge(@common, @trace)
         :hot_spots -> @hot_spots
         _ -> @common
       end
 
-    duration = Map.get(args, "duration_ms", 500)
+    duration = if mode == :force_gc, do: @gc_timeout, else: Map.get(args, "duration_ms", 500)
     reason = args["reason"]
 
     cond do
       Map.keys(args) -- Enum.map(Map.keys(props), &to_string/1) != [] ->
         {:error, "Unexpected parameter"}
 
-      not is_binary(reason) or String.trim(reason) == "" or String.length(reason) > 256 ->
+      (Map.fetch!(@access, mode) == :intrusive or Map.has_key?(args, "reason")) and
+          (not is_binary(reason) or String.trim(reason) == "" or String.length(reason) > 256) ->
         {:error, "reason must contain 1 to 256 characters"}
 
       duration not in 50..3000 ->
@@ -150,9 +183,9 @@ defmodule CortexEx.MCP.Tools.Inspection do
     end
   end
 
-  defp operation(mode, _) when mode in [:profile, :call_latency], do: {:ok, mode}
+  defp operation(mode, _) when mode in [:profile, :call_latency, :force_gc], do: {:ok, mode}
 
-  defp operation(:trace, args) do
+  defp operation(:trace_calls, args) do
     limit = Map.get(args, "limit", 20)
 
     with true <- limit in 1..100 and args["arity"] in 0..255,

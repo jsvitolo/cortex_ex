@@ -46,6 +46,21 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(pid, timeout, :force_gc) do
+    ref = make_ref()
+    :async = :erlang.garbage_collect(pid, type: :major, async: ref)
+
+    receive do
+      {:garbage_collect, ^ref, true} ->
+        {:ok, %{pid: inspect(pid), type: :major, completed: true}}
+
+      {:garbage_collect, ^ref, false} ->
+        {:error, "Process exited before garbage collection"}
+    after
+      timeout -> {:error, "GC requested but completion is unknown. The request may still run."}
+    end
+  end
+
   defp inspect_target(pid, duration, :call_latency) do
     CortexEx.RuntimeInspection.CallLatency.measure(pid, duration)
   end
