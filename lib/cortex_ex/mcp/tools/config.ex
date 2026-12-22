@@ -5,7 +5,7 @@ defmodule CortexEx.MCP.Tools.Config do
     [
       %{
         name: "app_config",
-        access: :read,
+        access: :read_data,
         description: """
         Returns application configuration for an OTP app.
         Sensitive values (password, secret, token, key) are automatically masked.
@@ -46,6 +46,7 @@ defmodule CortexEx.MCP.Tools.Config do
     else
       result =
         env
+        |> CortexEx.Redact.term()
         |> Enum.into(%{})
         |> mask_sensitive()
         |> stringify_keys()

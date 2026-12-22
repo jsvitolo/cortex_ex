@@ -5,7 +5,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
     [
       %{
         name: "telemetry_metrics",
-        access: :read,
+        access: :read_data,
         description: """
         Returns recent telemetry events captured by the TelemetryTracker.
         Optionally filter by event name prefix (e.g. "phoenix.endpoint" or "ecto.repo").
@@ -29,7 +29,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
       },
       %{
         name: "slow_queries",
-        access: :read,
+        access: :read_data,
         description: """
         Returns Ecto query events that exceeded the given duration threshold.
         Each entry includes SQL, total duration (ms), source, and params.

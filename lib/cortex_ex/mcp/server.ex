@@ -63,7 +63,14 @@ defmodule CortexEx.MCP.Server do
           {:ok, value} ->
             tool_result(req, to_string(value), false)
 
-          {:error, :forbidden} ->
+          {:error, {:forbidden, :read_data}} ->
+            tool_result(
+              req,
+              "Access denied: this tool returns application data and requires data access (can_read_data).",
+              true
+            )
+
+          {:error, {:forbidden, _}} ->
             tool_result(req, "Access denied: this tool requires write permission.", true)
 
           {:error, reason} ->
@@ -98,7 +105,7 @@ defmodule CortexEx.MCP.Server do
     status =
       case result do
         {:ok, _} -> :ok
-        {:error, :forbidden} -> :denied
+        {:error, {:forbidden, _}} -> :denied
         {:error, _} -> :error
       end
 
@@ -116,7 +123,11 @@ defmodule CortexEx.MCP.Server do
     %{
       "jsonrpc" => "2.0",
       "id" => req["id"],
-      "error" => %{"code" => -32001, "message" => "Unauthorized", "data" => "email not in allowlist"}
+      "error" => %{
+        "code" => -32001,
+        "message" => "Unauthorized",
+        "data" => "email not in allowlist"
+      }
     }
   end
 end

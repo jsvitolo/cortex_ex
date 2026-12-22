@@ -12,7 +12,12 @@ defmodule CortexEx.Users do
   alias CortexEx.Audit
   alias CortexEx.Users.{Cache, Store}
 
-  @type permissions :: :admin | {:member, can_write :: boolean()} | :denied
+  @typedoc """
+  `write` covers write tools and, since `project_eval` can read anything,
+  data tools too. `read_data` alone covers tools that return application data.
+  """
+  @type permissions ::
+          :admin | {:member, %{write: boolean(), read_data: boolean()}} | :denied
 
   @spec config_admins() :: [String.t()]
   def config_admins do
@@ -59,7 +64,15 @@ defmodule CortexEx.Users do
 
     config =
       Enum.map(config_admins(), fn email ->
-        %{email: email, role: "admin", can_write: true, inserted_by: "config", inserted_at: nil, source: :config}
+        %{
+          email: email,
+          role: "admin",
+          can_write: true,
+          can_read_data: true,
+          inserted_by: "config",
+          inserted_at: nil,
+          source: :config
+        }
       end)
 
     config ++ Enum.map(stored, &Map.put(&1, :source, :db))
@@ -73,14 +86,30 @@ defmodule CortexEx.Users do
          {:ok, store} <- require_store(),
          {:ok, user} <- store.insert_user(Map.put(attrs, :email, email)) do
       Cache.invalidate(email)
-      Audit.admin_action(actor, "user_added", %{email: email, role: user.role, can_write: user.can_write})
+
+      Audit.admin_action(actor, "user_added", %{
+        email: email,
+        role: user.role,
+        can_write: user.can_write,
+        can_read_data: Map.get(user, :can_read_data, false)
+      })
+
       {:ok, user}
     end
   end
 
   @spec set_can_write(String.t(), boolean(), String.t()) :: {:ok, map()} | {:error, term()}
   def set_can_write(email, can_write, actor) when is_boolean(can_write) do
-    update_stored(email, %{can_write: can_write}, actor, "permission_changed", %{can_write: can_write})
+    update_stored(email, %{can_write: can_write}, actor, "permission_changed", %{
+      can_write: can_write
+    })
+  end
+
+  @spec set_can_read_data(String.t(), boolean(), String.t()) :: {:ok, map()} | {:error, term()}
+  def set_can_read_data(email, can_read_data, actor) when is_boolean(can_read_data) do
+    update_stored(email, %{can_read_data: can_read_data}, actor, "permission_changed", %{
+      can_read_data: can_read_data
+    })
   end
 
   @spec set_role(String.t(), String.t(), String.t()) :: {:ok, map()} | {:error, term()}
@@ -120,10 +149,17 @@ defmodule CortexEx.Users do
 
       store ->
         case store.get_user(email) do
-          {:ok, nil} -> :denied
-          {:ok, %{role: "admin"}} -> :admin
-          {:ok, %{can_write: can_write}} -> {:member, can_write}
-          {:error, reason} -> warn_store(reason) && :denied
+          {:ok, nil} ->
+            :denied
+
+          {:ok, %{role: "admin"}} ->
+            :admin
+
+          {:ok, user} ->
+            {:member, %{write: user.can_write, read_data: Map.get(user, :can_read_data, false)}}
+
+          {:error, reason} ->
+            warn_store(reason) && :denied
         end
     end
   end

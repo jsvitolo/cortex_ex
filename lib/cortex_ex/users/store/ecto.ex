@@ -89,6 +89,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
         email: user.email,
         role: user.role,
         can_write: user.can_write,
+        can_read_data: user.can_read_data,
         inserted_by: user.inserted_by,
         inserted_at: user.inserted_at
       }

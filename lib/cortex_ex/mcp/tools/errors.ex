@@ -5,7 +5,7 @@ defmodule CortexEx.MCP.Tools.Errors do
     [
       %{
         name: "get_errors",
-        access: :read,
+        access: :read_data,
         description: """
         Returns recent captured exceptions with stacktraces, grouped by type.
         Errors are deduplicated — recurring identical errors show a count instead of duplicates.
@@ -23,7 +23,7 @@ defmodule CortexEx.MCP.Tools.Errors do
       },
       %{
         name: "get_error_detail",
-        access: :read,
+        access: :read_data,
         description: """
         Returns full detail of a specific error by ID, including the complete stacktrace and context.
         """,

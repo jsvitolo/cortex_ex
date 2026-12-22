@@ -5,7 +5,7 @@ defmodule CortexEx.MCP.Tools.Logs do
     [
       %{
         name: "get_logs",
-        access: :read,
+        access: :read_data,
         description: """
         Returns filtered application logs. Supports filtering by level, module, grep pattern,
         time window, and request ID. Logs are returned newest-first.

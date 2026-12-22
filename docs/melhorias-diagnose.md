@@ -147,6 +147,22 @@ que confirma que um node saudável não gera achado.
 
 ### 3. Leituras sensíveis com permissão própria
 
+**Status.** Implementada na branch `feat/read-data-permission`. Diferenças em
+relação à proposta abaixo:
+
+- **14 ferramentas, não 4.** Além de `genserver_state`, `ets_lookup`,
+  `live_view_assigns` e `get_config`, também devolvem dados: `app_config`,
+  `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`,
+  `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail` e
+  `sync_errors_to_memory`.
+- **`can_write` inclui o acesso a dados.** Quem tem `project_eval` consegue ler
+  qualquer coisa; separar os dois daria uma falsa sensação de controle.
+- **Membros existentes começam sem acesso a dados** (`can_read_data` falso), e
+  um admin libera na tela de admin. A coluna vem na versão 2 da migration.
+- **Ocultação** vale para `genserver_state`, `ets_lookup`, `live_view_assigns`,
+  `get_config` e `app_config`. Logs, erros, requests e queries são texto livre,
+  e a proteção deles é só a permissão.
+
 **Problema.** `genserver_state`, `ets_lookup`, `live_view_assigns` e
 `get_config` são `:read`, mas devolvem dados: podem conter dados de clientes e
 segredos. Hoje, quem pode rodar o `diagnose` também pode ler o estado de
@@ -270,10 +286,9 @@ resultado aponta esse node.
 
 ## Ordem sugerida
 
-1. **Melhoria 3:** com as melhorias 1 e 2 feitas, fecha a lacuna de segurança
-   que existe hoje, e é pequena.
-2. **Melhorias 4 e 5:** onde a linha de permissões e auditoria vira diferencial.
-3. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
+1. **Melhorias 4 e 5:** com as melhorias 1, 2 e 3 feitas, é onde a linha de
+   permissões e auditoria vira diferencial.
+2. **Melhorias 6, 7 e 8:** histórico, rastreabilidade e cluster.
 
 ## Pendências do `diagnose`
 

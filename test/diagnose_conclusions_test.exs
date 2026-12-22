@@ -71,7 +71,13 @@ defmodule CortexEx.DiagnoseConclusionsTest do
       )
     end
 
-    assert {:ok, json} = Tools.call("diagnose", %{"quick" => true}, {:member, false})
+    assert {:ok, json} =
+             Tools.call(
+               "diagnose",
+               %{"quick" => true},
+               {:member, %{write: false, read_data: false}}
+             )
+
     refute json =~ "secret-"
     assert [result] = Jason.decode!(json)["conclusions"]
     assert Enum.any?(result["beam"], &(&1["pid"] == inspect(pid)))

@@ -123,11 +123,28 @@ in depth, not a substitute):
 #### 2. Allowlist & permissions
 
 Domain restriction alone is coarse — each email must also be allowlisted, with
-a permission level. Tools are classified `:read` (introspection) or `:write`
-(`project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`,
-`clear_errors`, `clear_logs`). Roles: `member` (with a `can_write` flag) and
-`admin`. `tools/list` only shows what the caller may use; `tools/call`
-re-enforces; removal or demotion applies on the next request.
+a permission level. Tools are classified in three levels:
+
+| Level | Tools | Who |
+|---|---|---|
+| `:read` | Metadata and introspection: `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
+| `:write` | `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
+
+Roles: `member` (with `can_read_data` and `can_write` flags, both off by
+default) and `admin`. `can_write` includes data access, because
+`project_eval` can read anything. `tools/list` only shows what the caller may
+use; `tools/call` re-enforces, and a denied call says which access is missing;
+removal or demotion applies on the next request.
+
+Before returning a term, `genserver_state`, `ets_lookup`, `live_view_assigns`,
+`get_config` and `app_config` replace values stored under credential-looking
+keys (`password`, `secret`, `token`, `api_key`, `private_key`, `access_key`,
+`credential`, `authorization`, `cookie`, matched as substrings) with
+`"[FILTERED]"`. Add your own patterns with
+`config :cortex_ex, redact_keys: ["ssn", "cpf"]`. This catches credentials
+under obvious names, not personal data in free text: that is what
+`can_read_data` is for.
 
 ```elixir
 config :cortex_ex,
@@ -136,6 +153,22 @@ config :cortex_ex,
 ```
 
 Migration (tables `cortex_ex_users` and `cortex_ex_audit_log`):
+
+**Upgrading from 0.6:** version 2 adds `cortex_ex_users.can_read_data`. Run it
+as part of the deploy, before the new release takes traffic: until the column
+exists, user lookups fail and members are denied (config admins keep access).
+Existing members start without data access; grant it in the admin UI.
+
+```elixir
+defmodule MyApp.Repo.Migrations.UpgradeCortexExV2 do
+  use Ecto.Migration
+
+  def up, do: CortexEx.Migration.up(version: 2)
+  def down, do: CortexEx.Migration.down(version: 2)
+end
+```
+
+New installs:
 
 ```elixir
 defmodule MyApp.Repo.Migrations.AddCortexEx do

@@ -36,8 +36,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
           properties: %{
             pid: %{
               type: "string",
-              description:
-                "PID string (e.g., '#PID<0.123.0>' or '0.123.0')"
+              description: "PID string (e.g., '#PID<0.123.0>' or '0.123.0')"
             }
           }
         },
@@ -45,7 +44,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
       },
       %{
         name: "genserver_state",
-        access: :read,
+        access: :read_data,
         description: """
         Returns the internal state of a running GenServer by registered name or module name.
         Uses :sys.get_state/2 with a timeout. State is inspected and truncated if large.
@@ -79,7 +78,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
       },
       %{
         name: "ets_lookup",
-        access: :read,
+        access: :read_data,
         description: """
         Looks up a key in a named ETS table and returns the matching entries.
         The key is matched as a string or atom depending on what the table uses.
@@ -102,7 +101,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
       },
       %{
         name: "get_config",
-        access: :read,
+        access: :read_data,
         description: """
         Returns application configuration for an OTP app.
         If a key is provided, returns only that specific config value.
@@ -349,7 +348,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
         {:error, "GenServer not found or not running: #{name}"}
 
       server ->
-        state = :sys.get_state(server, timeout)
+        state = server |> :sys.get_state(timeout) |> CortexEx.Redact.term()
         inspected = inspect(state, pretty: true, limit: 100, printable_limit: 4096)
         {:ok, inspected}
     end
@@ -448,7 +447,9 @@ defmodule CortexEx.MCP.Tools.Runtime do
             results
           end
 
-        inspected = inspect(results, pretty: true, limit: 50, printable_limit: 4096)
+        inspected =
+          inspect(CortexEx.Redact.term(results), pretty: true, limit: 50, printable_limit: 4096)
+
         {:ok, inspected}
     end
   rescue
@@ -483,10 +484,10 @@ defmodule CortexEx.MCP.Tools.Runtime do
       if key do
         key_atom = String.to_existing_atom(key)
         value = Application.get_env(app, key_atom)
-        mask_sensitive(%{key_atom => value})
+        mask_sensitive(%{key_atom => CortexEx.Redact.term(value)})
       else
         env = Application.get_all_env(app)
-        mask_sensitive(Enum.into(env, %{}))
+        mask_sensitive(Enum.into(CortexEx.Redact.term(env), %{}))
       end
 
     {:ok, Jason.encode!(stringify_keys(result), pretty: true)}
