@@ -37,6 +37,23 @@ defmodule CortexEx.MCP.Tools.Inspection do
         callback: &call(:trace, &1)
       },
       %{
+        name: "call_latency",
+        access: :intrusive,
+        description: """
+        Measure one local GenServer on supported OTP 27+ runtimes. Separate mailbox wait
+        from time to direct reply in microseconds by operation tag (p50, p95, max).
+        Excludes incomplete and deferred calls. Stops at 300 events. Request terms
+        pass through the isolated tracer. Only atom labels and aggregates are returned.
+        """,
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @common,
+          required: ~w(pid reason)
+        },
+        callback: &call(:call_latency, &1)
+      },
+      %{
         name: "profile",
         access: :intrusive,
         description:
@@ -92,7 +109,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     end
   end
 
-  defp operation(:profile, _), do: {:ok, :profile}
+  defp operation(mode, _) when mode in [:profile, :call_latency], do: {:ok, mode}
 
   defp operation(:trace, args) do
     limit = Map.get(args, "limit", 20)

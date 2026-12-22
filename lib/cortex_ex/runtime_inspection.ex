@@ -46,6 +46,10 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(pid, duration, :call_latency) do
+    CortexEx.RuntimeInspection.CallLatency.measure(pid, duration)
+  end
+
   defp inspect_target(pid, duration, :profile) do
     start = now()
     samples = sample(pid, start + duration, [])
