@@ -207,6 +207,27 @@ defmodule CortexEx.Recorder do
     {trend, state}
   end
 
+  defp request(:cluster_history, state) do
+    samples =
+      for sample <- recent(state, :ets.last(state.table), 4, []) do
+        %{
+          at: sample.at,
+          metrics:
+            Map.take(sample.metrics, [
+              :memory_bytes,
+              :processes,
+              :run_queue,
+              :max_mailbox,
+              :http_p95_ms
+            ]),
+          alerts: sample.alerts
+        }
+      end
+
+    delta = if length(samples) >= 2, do: metric_delta(hd(samples), List.last(samples))
+    {%{running: state.timer != nil, samples: samples, delta: delta}, state}
+  end
+
   defp request({:history, limit}, state) do
     samples = recent(state, :ets.last(state.table), limit, [])
     trend = if length(samples) > 1, do: diff(hd(samples), List.last(samples))
@@ -260,21 +281,22 @@ defmodule CortexEx.Recorder do
     end
   end
 
-  defp diff(first, last) do
-    delta =
-      for {key, value} <- last.metrics,
-          is_number(value),
-          old = first.metrics[key],
-          is_number(old),
-          into: %{},
-          do: {key, value - old}
+  defp metric_delta(first, last) do
+    for {key, value} <- last.metrics,
+        is_number(value),
+        old = first.metrics[key],
+        is_number(old),
+        into: %{},
+        do: {key, value - old}
+  end
 
+  defp diff(first, last) do
     %{
       from_id: first.id,
       to_id: last.id,
       from: first.at,
       to: last.at,
-      delta: delta,
+      delta: metric_delta(first, last),
       ets_deltas: Trends.table_deltas(first, last),
       pool_deltas: Trends.pool_deltas(first, last),
       hot_spots_delta: hot_spots_delta(first, last),

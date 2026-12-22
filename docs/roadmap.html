@@ -194,13 +194,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="cluster" data-p="Alta">
 <summary><span class="num">07</span><span class="title"><code>cluster</code><b>Diagnóstico distribuído</b><span class="question">Qual nó está se comportando de forma diferente dos demais?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read</span><a href="#cluster">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read</span><a href="diagnose.html#cluster">Guia de uso</a><a href="#cluster">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Executar diagnose e snapshots em paralelo com concorrência limitada. Comparar memória, filas, carga, versões, tráfego de distribuição e histórico por nó. Sinalizar conectividade assimétrica.</p></div>
 <div><b>Dependências e cuidados</b><p>Consultar apenas nós conectados e autorizados. Verificar permissões no destino, limitar o tempo por nó e informar versões incompatíveis e defasagem das amostras.</p></div>
 <div><b>Como validar</b><p>Usar três nós, um sobrecarregado e outro indisponível. Entregar resultado parcial no prazo. Distinguir falta de resposta de uma partição confirmada.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"cluster","arguments":{"action":"compare"}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"cluster","arguments":{"action":"compare"}}</code></pre>
 </div>
 </details>
 <details id="crash_dump" data-p="Média">

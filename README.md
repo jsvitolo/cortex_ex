@@ -129,7 +129,7 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
@@ -313,6 +313,52 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Cluster diagnostics
+
+Call `cluster` with read access to compare up to eight nodes. The default
+configuration reads the local node only. To include peers, configure the
+same list of exact node names on each participating node, for example in
+`runtime.exs`.
+
+```elixir
+config :cortex_ex, cluster_nodes: ["app@host1", "app@host2", "app@host3"]
+```
+
+Use this within a trusted BEAM cluster. The caller needs a verified MCP
+identity for remote reads. The destination trusts the configured source
+node to supply the verified email and checks its own user permissions.
+No JWT or other claims are forwarded. Both nodes must allow each other.
+Only visible, already connected peers are queried. The tool never initiates
+a connection. Anonymous calls can only collect local samples.
+
+```json
+{"name":"cluster","arguments":{"action":"compare","timeout_ms":1500}}
+```
+
+| Action | Result |
+|---|---|
+| `snapshot` | Current VM metrics, versions, distribution links and up to four retained Flight Recorder summaries with deltas |
+| `compare` (default) | Also reports ranges and nodes with the highest values when at least two samples succeed |
+| `diagnose` | Also runs the local quick diagnostic on each target and returns severity, types, finding count and cache age |
+
+Pass `nodes` to select 1–8 distinct names. Otherwise the local node and
+first seven configured peers are selected. Check `omitted_nodes` and
+`partial`. Four requests run concurrently with a per-node timeout of
+100–3,000 ms (default 1,500). Eight targets can take two batches.
+The tool does not start recording. Compare timestamps before interpreting
+history deltas. Quick diagnostic results can be cached for three seconds.
+
+`max_mailbox` samples up to 10,000 processes. `queue_per_scheduler` divides
+run queue length by online schedulers. Link counters are cumulative transport
+counts and may reset on reconnection. `sample_spread_ms` includes clock skew.
+`version_differences` reports runtime differences separately from incompatible
+protocol replies. A missing receiver can time out. Only opposing observations
+from two responding nodes appear in `asymmetric_links`. Recheck before
+inferring a partition.
+
+Run the three-node loopback test with
+`CORTEX_TEST_CLUSTER=1 mix test test/cluster_integration_test.exs`.
 
 ### Bandit and Phoenix diagnostics
 
