@@ -230,13 +230,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="break_glass" data-p="Média">
 <summary><span class="num">10</span><span class="title"><code>break_glass</code><b>Acesso temporário de emergência</b><span class="question">Como liberar uma investigação durante um incidente sem deixar acesso permanente?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · admin</span><a href="#break_glass">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · admin</span><a href="diagnose.html#break-glass">Guia de uso</a><a href="#break_glass">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Conceder ao usuário identificado uma permissão específica, com motivo, incidente, aprovador e expiração. Permitir revogação imediata e consultar a linha do tempo das ações.</p></div>
-<div><b>Dependências e cuidados</b><p>Integrar à autorização, painel administrativo, armazenamento e auditoria. Validar prazo no servidor em cada chamada e invalidar cache entre nós. Definir política de duração máxima antes da entrega.</p></div>
+<div><b>Dependências e cuidados</b><p>Integrar à autorização, painel administrativo, armazenamento e auditoria. Validar cada uso no armazenamento compartilhado, sem cache de concessões. Prazo de 1 a 60 minutos.</p></div>
 <div><b>Como validar</b><p>Testar expiração com cache ativo, revogação, reinício, indisponibilidade do armazenamento e tentativas de autoaprovação. Preservar permissões permanentes anteriores.</p></div>
 </div>
-<div class="example">Exemplo de concessão proposta</div><pre><code>{"permission":"intrusive","ttl_minutes":15,"reason":"INC-42"}</code></pre>
+<div class="example">Exemplo de concessão</div><pre><code>{"name":"break_glass","arguments":{"action":"grant","email":"plantao@example.org","permission":"intrusive","ttl_minutes":15,"incident":"INC-42","reason":"Medir a latência de chamadas"}}</code></pre>
 </div>
 </details>
 </section>

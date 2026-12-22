@@ -20,11 +20,11 @@ if Code.ensure_loaded?(Ecto.Migration) do
     version up to `:version` (default: the latest) and is safe to run again.
     To upgrade an app that already ran an earlier version, add a migration:
 
-        defmodule MyApp.Repo.Migrations.UpgradeCortexExV3 do
+        defmodule MyApp.Repo.Migrations.UpgradeCortexExV4 do
           use Ecto.Migration
 
-          def up, do: CortexEx.Migration.up(version: 3)
-          def down, do: CortexEx.Migration.down(version: 3)
+          def up, do: CortexEx.Migration.up(version: 4)
+          def down, do: CortexEx.Migration.down(version: 4)
         end
 
     `down/1` undoes versions from the latest down to `:version` (default: 1,
@@ -35,9 +35,10 @@ if Code.ensure_loaded?(Ecto.Migration) do
       * 1 — `cortex_ex_users` and `cortex_ex_audit_log`
       * 2 — `cortex_ex_users.can_read_data`
       * 3 — `cortex_ex_users.can_intrusive`
+      * 4 — `cortex_ex_grants`
     """
 
-    @current_version 3
+    @current_version 4
 
     def up(opts \\ []) do
       for v <- 1..Keyword.get(opts, :version, @current_version), do: migration(v).up(opts)
@@ -54,5 +55,6 @@ if Code.ensure_loaded?(Ecto.Migration) do
     defp migration(1), do: CortexEx.Migrations.V01
     defp migration(2), do: CortexEx.Migrations.V02
     defp migration(3), do: CortexEx.Migrations.V03
+    defp migration(4), do: CortexEx.Migrations.V04
   end
 end

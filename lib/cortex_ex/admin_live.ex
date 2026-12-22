@@ -4,23 +4,54 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
 
     use Phoenix.LiveView
 
-    alias CortexEx.Users
+    alias CortexEx.{Users, BreakGlass}
 
     @impl true
     def mount(_params, session, socket) do
       actor = session["cortex_ex_admin_email"]
-      permissions = if is_binary(actor), do: Users.get_permissions(actor), else: :denied
 
       socket =
         socket
-        |> assign(actor: actor, authorized?: permissions == :admin, error: nil, users: [])
+        |> assign(
+          actor: actor,
+          authorized?: Users.admin?(actor),
+          error: nil,
+          users: [],
+          timeline: nil
+        )
         |> maybe_load_users()
 
       {:ok, socket}
     end
 
     @impl true
-    def handle_event("add_user", params, socket) do
+    def handle_event(event, params, socket) do
+      if socket.assigns.authorized? and Users.admin?(socket.assigns.actor) do
+        dispatch(event, params, socket)
+      else
+        {:noreply, assign(socket, authorized?: false, users: [], timeline: nil)}
+      end
+    end
+
+    defp dispatch("grant", params, socket) do
+      args =
+        Map.take(params, ~w(email permission reason incident))
+        |> Map.merge(%{"ttl_minutes" => integer(params["ttl_minutes"]), "action" => "grant"})
+
+      BreakGlass.manage(socket.assigns.actor, args) |> handle_result(socket)
+    end
+
+    defp dispatch("revoke", params, socket) do
+      BreakGlass.manage(socket.assigns.actor, %{
+        "action" => "revoke",
+        "grant_id" => integer(params["id"])
+      })
+      |> handle_result(socket)
+    end
+
+    defp dispatch("refresh_grants", _, socket), do: {:noreply, maybe_load_users(socket)}
+
+    defp dispatch("add_user", params, socket) do
       attrs = %{
         email: params["email"],
         role: "member",
@@ -35,35 +66,44 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       |> handle_result(socket)
     end
 
-    def handle_event("toggle_write", %{"email" => email, "to" => to}, socket) do
+    defp dispatch("toggle_write", %{"email" => email, "to" => to}, socket) do
       email
       |> Users.set_can_write(to == "true", socket.assigns.actor)
       |> handle_result(socket)
     end
 
-    def handle_event("toggle_intrusive", %{"email" => email, "to" => to}, socket) do
+    defp dispatch("toggle_intrusive", %{"email" => email, "to" => to}, socket) do
       email
       |> Users.set_can_intrusive(to == "true", socket.assigns.actor)
       |> handle_result(socket)
     end
 
-    def handle_event("toggle_read_data", %{"email" => email, "to" => to}, socket) do
+    defp dispatch("toggle_read_data", %{"email" => email, "to" => to}, socket) do
       email
       |> Users.set_can_read_data(to == "true", socket.assigns.actor)
       |> handle_result(socket)
     end
 
-    def handle_event("set_role", %{"email" => email, "role" => role}, socket) do
+    defp dispatch("set_role", %{"email" => email, "role" => role}, socket) do
       email
       |> Users.set_role(role, socket.assigns.actor)
       |> handle_result(socket)
     end
 
-    def handle_event("remove_user", %{"email" => email}, socket) do
+    defp dispatch("remove_user", %{"email" => email}, socket) do
       email
       |> Users.remove_user(socket.assigns.actor)
       |> handle_result(socket)
     end
+
+    defp integer(s) when is_binary(s) and byte_size(s) <= 19 do
+      case Integer.parse(s) do
+        {n, ""} -> n
+        _ -> nil
+      end
+    end
+
+    defp integer(_), do: nil
 
     defp handle_result(result, socket) do
       case result do
@@ -75,8 +115,15 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       end
     end
 
-    defp maybe_load_users(%{assigns: %{authorized?: true}} = socket),
-      do: assign(socket, users: Users.list_users())
+    defp maybe_load_users(%{assigns: %{authorized?: true}} = socket) do
+      timeline =
+        case BreakGlass.manage(socket.assigns.actor, %{"action" => "timeline"}) do
+          {:ok, value} -> value
+          _ -> nil
+        end
+
+      assign(socket, users: Users.list_users(), timeline: timeline)
+    end
 
     defp maybe_load_users(socket), do: socket
 
@@ -85,6 +132,17 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
 
     defp format_error(:config_admin_immutable),
       do: "Config-bootstrapped admins can only be changed in config."
+
+    defp format_error(:already_active),
+      do: "Revoke the active grant before granting this permission again."
+
+    defp format_error(:invalid_grant),
+      do: "Enter a member, permission, incident, reason and duration from 1 to 60 minutes."
+
+    defp format_error(:member_required), do: "Select an existing member."
+    defp format_error(:self_approval), do: "You cannot approve your own request."
+    defp format_error(:inactive), do: "This grant has expired or was already revoked."
+    defp format_error(:store_unavailable), do: "Temporary access storage is unavailable."
 
     defp format_error(reason), do: "Operation failed: #{inspect(reason)}"
 
@@ -243,6 +301,55 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
               <% end %>
             </tbody>
           </table>
+
+          <section style="margin-top: 2rem; border-top: 1px solid #ddd;">
+            <h2>Emergency access</h2>
+            <%= if @timeline do %>
+              <p>Grant one permission for up to 60 minutes. Permanent permissions stay unchanged.
+                Incident and reason appear in the audit log. Omit secrets.</p>
+              <form phx-submit="grant" style="display: flex; flex-wrap: wrap; gap: 0.75rem;">
+                <label>Member
+                  <select name="email" required>
+                    <option value="">Select a member</option>
+                    <option :for={u <- @users} :if={u.role == "member"} value={u.email}><%= u.email %></option>
+                  </select>
+                </label>
+                <label>Permission
+                  <select name="permission">
+                    <option value="read_data">Read data</option>
+                    <option value="intrusive">Intrusive inspection</option>
+                  </select>
+                </label>
+                <label>Minutes <input type="number" name="ttl_minutes" min="1" max="60" value="15" required /></label>
+                <label>Incident <input name="incident" maxlength="64" required /></label>
+                <label>Reason <input name="reason" maxlength="256" required /></label>
+                <button type="submit">Grant temporary access</button>
+              </form>
+              <h3>Active grants <button phx-click="refresh_grants">Refresh</button></h3>
+              <p>As of <%= @timeline.as_of %></p>
+              <p :if={@timeline.active == []}>No active grants.</p>
+              <p :for={g <- @timeline.active}>
+                <strong><%= g.email %></strong> · <%= g.permission %> until <%= g.expires_at %>
+                · <%= g.incident %> · approved by <%= g.approved_by %>
+                <button phx-click="revoke" phx-value-id={g.id}>Revoke</button>
+              </p>
+              <details>
+                <summary>Recent emergency access events</summary>
+                <ol>
+                  <li :for={event <- @timeline.events}>
+                    <%= event.inserted_at %> · <%= event.actor_email %> · <%= event.action %> <%= event.tool_name %>
+                    · <%= event.metadata[:email] || event.metadata["email"] %>
+                    · <%= event.metadata[:permission] || event.metadata["permission"] %>
+                    · <%= event.metadata[:incident] || event.metadata["incident"] %>
+                    · <%= event.metadata[:reason] || event.metadata["reason"] %>
+                    · expires <%= event.metadata[:expires_at] || event.metadata["expires_at"] %>
+                  </li>
+                </ol>
+              </details>
+            <% else %>
+              <p>Temporary access unavailable. Check the user store and migration version 4.</p>
+            <% end %>
+          </section>
         <% end %>
       </div>
       """

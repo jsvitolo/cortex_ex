@@ -6,14 +6,15 @@ defmodule CortexEx.Users.Store.Memory do
   """
 
   @behaviour CortexEx.Users.Store
+  alias CortexEx.BreakGlass
 
   def start_link(_opts \\ []) do
-    Agent.start_link(fn -> %{users: %{}, audits: []} end, name: __MODULE__)
+    Agent.start_link(fn -> %{users: %{}, audits: [], grants: %{}} end, name: __MODULE__)
   end
 
   def reset do
     ensure_started()
-    Agent.update(__MODULE__, fn _ -> %{users: %{}, audits: []} end)
+    Agent.update(__MODULE__, fn _ -> %{users: %{}, audits: [], grants: %{}} end)
   end
 
   def audits do
@@ -86,12 +87,85 @@ defmodule CortexEx.Users.Store.Memory do
 
     Agent.get_and_update(__MODULE__, fn state ->
       if Map.has_key?(state.users, email) do
-        {:ok, %{state | users: Map.delete(state.users, email)}}
+        {:ok,
+         %{
+           state
+           | users: Map.delete(state.users, email),
+             grants: Map.reject(state.grants, fn {_, g} -> g.email == email end)
+         }}
       else
         {{:error, :not_found}, state}
       end
     end)
   end
+
+  @impl true
+  def break_glass(command) do
+    Agent.get_and_update(__MODULE__, fn state ->
+      case execute(command, state, DateTime.utc_now()) do
+        {:ok, result, updated} -> {{:ok, result}, updated}
+        {:error, reason} -> {{:error, reason}, state}
+      end
+    end)
+  end
+
+  defp active(state, email, now) do
+    for {_, g} <- state.grants, g.email == email, BreakGlass.active?(g, now), do: g
+  end
+
+  defp execute({:active, email}, state, now), do: {:ok, active(state, email, now), state}
+
+  defp execute(:timeline, state, now) do
+    events = state.audits |> Stream.filter(&(&1.action in BreakGlass.actions())) |> Enum.take(50)
+    {:ok, BreakGlass.timeline(Map.values(state.grants), events, now), state}
+  end
+
+  defp execute({:grant, attrs, ttl}, state, now) do
+    cond do
+      not match?(%{role: "member"}, state.users[attrs.email]) ->
+        {:error, :member_required}
+
+      Enum.any?(active(state, attrs.email, now), &(&1.permission == attrs.permission)) ->
+        {:error, :already_active}
+
+      true ->
+        grant =
+          BreakGlass.new(attrs, ttl, now)
+          |> Map.put(:id, System.unique_integer([:positive, :monotonic]))
+
+        save(state, grant, BreakGlass.entry(grant, "granted", attrs.approved_by, now))
+    end
+  end
+
+  defp execute({:revoke, id, actor}, state, now) do
+    case state.grants[id] do
+      nil ->
+        {:error, :inactive}
+
+      g ->
+        if BreakGlass.active?(g, now) do
+          grant = %{g | revoked_by: actor, revoked_at: now}
+          save(state, grant, BreakGlass.entry(grant, "revoked", actor, now))
+        else
+          {:error, :inactive}
+        end
+    end
+  end
+
+  defp execute({:use, email, permission, tool}, state, now) do
+    case Enum.find(active(state, email, now), &(&1.permission == permission)) do
+      nil ->
+        {:error, :inactive}
+
+      g ->
+        {:ok, :authorized,
+         %{state | audits: [BreakGlass.entry(g, "used", email, now, tool) | state.audits]}}
+    end
+  end
+
+  defp save(state, g, event),
+    do:
+      {:ok, g, %{state | grants: Map.put(state.grants, g.id, g), audits: [event | state.audits]}}
 
   @impl true
   def insert_audit(entry), do: insert_audit_batch([entry])

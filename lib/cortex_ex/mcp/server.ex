@@ -38,6 +38,7 @@ defmodule CortexEx.MCP.Server do
         tools =
           perms
           |> Tools.list_for()
+          |> Enum.reject(&(is_nil(identity) and &1.access == :admin))
           |> Enum.map(&Map.take(&1, [:name, :description, :inputSchema]))
 
         %{
@@ -52,9 +53,9 @@ defmodule CortexEx.MCP.Server do
     name = params["name"]
     arguments = params["arguments"] || %{}
 
-    case permissions(identity) do
+    case call_permissions(identity) do
       :denied ->
-        if name == "crash_dump" or Inspection.audit_operation(name, arguments),
+        if name in ["crash_dump", "break_glass"] or Inspection.audit_operation(name, arguments),
           do: audit(identity, name, arguments, {:error, {:forbidden, :membership}})
 
         unauthorized(req)
@@ -66,6 +67,9 @@ defmodule CortexEx.MCP.Server do
         case result do
           {:ok, value} ->
             tool_result(req, to_string(value), false)
+
+          {:error, {:forbidden, :admin}} ->
+            tool_result(req, "Access denied: this tool requires admin access.", true)
 
           {:error, {:forbidden, :intrusive}} ->
             tool_result(req, "Access denied: this operation requires can_intrusive.", true)
@@ -106,10 +110,13 @@ defmodule CortexEx.MCP.Server do
   defp permissions(nil), do: :admin
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
 
+  defp call_permissions(nil), do: :admin
+  defp call_permissions(%Identity{email: email}), do: Users.permanent_permissions(email)
+
   # Never persist a submitted ID, path or unexpected arguments, even on denial.
-  defp audit(identity, "crash_dump", _, result) do
+  defp audit(identity, tool, _, result) when tool in ["crash_dump", "break_glass"] do
     actor = if identity, do: identity.email, else: "unauthenticated"
-    audit_call(actor, "crash_dump", %{}, result)
+    audit_call(actor, tool, %{}, result)
   end
 
   defp audit(nil, name, arguments, result) do

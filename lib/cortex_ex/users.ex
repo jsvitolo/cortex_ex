@@ -29,7 +29,22 @@ defmodule CortexEx.Users do
   end
 
   @spec get_permissions(String.t()) :: permissions()
-  def get_permissions(email) when is_binary(email) do
+  def get_permissions(email) when is_binary(email),
+    do: CortexEx.BreakGlass.effective(String.downcase(email), permanent_permissions(email))
+
+  def get_permissions(_), do: :denied
+
+  # Management never relies on a cached admin role.
+  def admin?(email) when is_binary(email) do
+    email = String.downcase(email)
+    email in config_admins() or lookup(email) == :admin
+  catch
+    _, _ -> false
+  end
+
+  def admin?(_), do: false
+
+  def permanent_permissions(email) when is_binary(email) do
     email = String.downcase(email)
 
     if email in config_admins() do
@@ -47,7 +62,7 @@ defmodule CortexEx.Users do
     end
   end
 
-  def get_permissions(_), do: :denied
+  def permanent_permissions(_), do: :denied
 
   @doc "All users: config admins (locked) first, then stored users."
   @spec list_users() :: [map()]
