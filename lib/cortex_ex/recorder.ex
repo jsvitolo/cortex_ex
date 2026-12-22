@@ -16,12 +16,20 @@ defmodule CortexEx.Recorder do
     GenServer.cast(__MODULE__, {:hot_spots, Map.put(counts, :windows, 1)})
   end
 
-  @impl true
-  def handle_cast({:hot_spots, _}, %{timer: nil} = state), do: {:noreply, state}
+  def note_handler_watch(failures) do
+    GenServer.cast(
+      __MODULE__,
+      {:handler_watch, Map.put(Map.take(failures, [:error, :throw, :exit]), :windows, 1)}
+    )
+  end
 
-  def handle_cast({:hot_spots, counts}, state) do
-    totals = Map.merge(state.hot_spots, counts, fn _, a, b -> a + b end)
-    {:noreply, %{state | hot_spots: totals}}
+  @impl true
+  def handle_cast({kind, _}, %{timer: nil} = state) when kind in [:hot_spots, :handler_watch],
+    do: {:noreply, state}
+
+  def handle_cast({kind, counts}, state) when kind in [:hot_spots, :handler_watch] do
+    totals = Map.merge(state[kind], counts, fn _, a, b -> a + b end)
+    {:noreply, Map.put(state, kind, totals)}
   end
 
   def attach_trend(report) do
@@ -61,6 +69,7 @@ defmodule CortexEx.Recorder do
       previous: %{},
       gc: nil,
       config_snapshot: nil,
+      handler_watch: %{},
       hot_spots: %{},
       consecutive: 0,
       capacity: min(3600, div(minutes * 60_000, interval) + 1),
@@ -157,6 +166,7 @@ defmodule CortexEx.Recorder do
         waiters: %{},
         previous: %{},
         consecutive: 0,
+        handler_watch: %{},
         hot_spots: %{}
     })
   end
@@ -293,6 +303,19 @@ defmodule CortexEx.Recorder do
     sample =
       if state.hot_spots == %{}, do: sample, else: Map.put(sample, :hot_spots, state.hot_spots)
 
+    sample =
+      case state.handler_watch do
+        %{windows: _} = counts ->
+          sample = Map.put(sample, :handler_watch, counts)
+
+          if Enum.any?([:error, :throw, :exit], &(Map.get(counts, &1, 0) > 0)),
+            do: Map.update!(sample, :alerts, &[:telemetry_handler_failure | &1]),
+            else: sample
+
+        _ ->
+          sample
+      end
+
     trends = Trends.detect(recent ++ [sample])
     alerts = Enum.uniq(sample.alerts ++ Enum.map(trends, & &1.type))
     sample = Map.merge(sample, %{trends: trends, alerts: alerts})
@@ -302,6 +325,7 @@ defmodule CortexEx.Recorder do
       | previous: counters,
         gc: gc,
         config_snapshot: config_snapshot,
+        handler_watch: %{},
         hot_spots: %{},
         consecutive: min(length(recent) + 1, Trends.window() - 1)
     }
@@ -391,7 +415,12 @@ defmodule CortexEx.Recorder do
         }
       end)
 
+    {handlers, handler_findings} = Diagnostics.TelemetryHandlers.diagnostics()
+
     metrics = %{
+      telemetry_registrations: handlers[:registrations],
+      telemetry_duplicate_groups: handlers[:duplicate_groups],
+      telemetry_missing_functions: handlers[:missing_functions],
       memory_bytes: vm.memory_bytes.total,
       binary_bytes: vm.memory_bytes.binary,
       container_memory_bytes: get_in(config, [:memory, :used_bytes]),
@@ -414,7 +443,8 @@ defmodule CortexEx.Recorder do
     postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
 
     alerts =
-      for f <- Diagnostics.report(vm, %{}, nil, 10, VMConfig.findings(config)).findings,
+      for f <-
+            Diagnostics.report(vm, %{}, nil, 10, handler_findings ++ VMConfig.findings(config)).findings,
           do: f.type
 
     alerts =
@@ -432,6 +462,7 @@ defmodule CortexEx.Recorder do
        sampled_processes: map_size(counters),
        top_processes: processes,
        vm_config: config,
+       telemetry_handlers: handlers,
        top_heaps: Memory.top_heaps(counters, state.top),
        rss_source: native.source,
        top_reductions: reductions,

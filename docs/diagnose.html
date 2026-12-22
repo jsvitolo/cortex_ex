@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,19 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="telemetry">
+<h2>Como investigar handlers de Telemetry</h2>
+<p>Comece com acesso de leitura. Consulte <code>diagnose.telemetry_handlers</code> para ver o resumo ou use o filtro abaixo para listar os callbacks de um evento exato. Sem filtro, a ferramenta considera todos os eventos. O inventário aceita até 2.000 registros.</p>
+<pre><code>{"name":"telemetry_handlers","arguments":{"event":["phoenix","endpoint","stop"]}}</code></pre>
+<p>Confira se os registros repetidos usam configurações distintas. O status <code>missing</code> indica que o módulo carregado não exporta a função. O Flight Recorder sinaliza <code>telemetry_handler_growth</code> quando o total aumenta a cada intervalo em quatro amostras consecutivas, com pelo menos três registros adicionais.</p>
+<p>Durante o tráfego, use uma janela de 50 a 3.000 ms com Telemetry 1.1 ou superior, permissão <code>can_intrusive</code> e justificativa para auditoria. O observador temporário de falhas exige registro e remoção, operações que podem custar caro com termos persistentes.</p>
+<pre><code>{"name":"telemetry_handlers_watch","arguments":{"event":["phoenix","endpoint","stop"],"duration_ms":1000,"reason":"INC-42"}}</code></pre>
+<ul>
+<li>Confira <code>coverage</code>. Cada rodada examina até 256 processos e a janela cobre até 50 grupos. Chamadas rápidas podem passar despercebidas.</li>
+<li><code>longest_streak_ms</code> mede o intervalo entre aparições consecutivas no mesmo processo. Pode incluir espera ou várias chamadas. Se <code>shared_across_events</code> for verdadeiro, outros eventos também podem explicar a atividade.</li>
+<li><code>failures</code> conta falhas do evento escolhido. <code>removed</code> mostra a redução líquida por função, inclusive remoções manuais. O Flight Recorder só registra falhas observadas em janelas explícitas e guarda apenas as contagens, sem exceções, IDs ou configurações.</li>
+</ul>
 </section>
 <section id="vm-config">
 <h2>Como identificar limites do contêiner</h2>

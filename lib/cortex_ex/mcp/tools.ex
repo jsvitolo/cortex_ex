@@ -21,6 +21,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Oban,
     CortexEx.MCP.Tools.Config,
     CortexEx.MCP.Tools.Telemetry,
+    CortexEx.MCP.Tools.TelemetryHandlers,
     CortexEx.MCP.Tools.LiveView,
     CortexEx.MCP.Tools.PubSub,
     CortexEx.MCP.Tools.Tests,

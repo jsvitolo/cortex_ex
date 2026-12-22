@@ -11,6 +11,7 @@ defmodule CortexEx.Recorder.Trends do
     last = List.last(samples)
 
     metrics = [
+      {:telemetry_handler_growth, :telemetry_registrations, 3, 0},
       {:memory_growth, :memory_bytes, 10 * @mib, 10},
       {:binary_growth, :binary_bytes, 10 * @mib, 10},
       {:rss_gap_growth, :rss_minus_beam_bytes, 32 * @mib, 10},

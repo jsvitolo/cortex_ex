@@ -1,13 +1,14 @@
 defmodule CortexEx.MCP.Tools.Inspection do
   @moduledoc false
 
-  alias CortexEx.MCP.Tools.Runtime
+  alias CortexEx.MCP.Tools.{Runtime, TelemetryHandlers}
   alias CortexEx.RuntimeInspection
 
   # One policy for discovery, dispatch, audit classification and required reasons.
   @access %{
     profile: :read,
     hot_spots: :read,
+    telemetry_handlers_watch: :intrusive,
     trace_calls: :intrusive,
     call_latency: :intrusive,
     force_gc: :intrusive
@@ -28,6 +29,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     },
     duration_ms: %{type: "integer", minimum: 50, maximum: 3000, default: 500}
   }
+  @watch @common |> Map.delete(:pid) |> Map.put(:event, TelemetryHandlers.event_schema())
   @gc Map.take(@common, [:pid, :reason])
   @gc_timeout 1000
   @trace %{
@@ -49,6 +51,22 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
   def tools do
     [
+      %{
+        name: "telemetry_handlers_watch",
+        access: @access.telemetry_handlers_watch,
+        description: """
+        Watch an exact Telemetry event. Temporarily attach a failure observer,
+        compare registrations and sample callback stacks every 20 ms.
+        Shared functions can also run for other events. Requires a reason.
+        """,
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @watch,
+          required: ~w(event reason)
+        },
+        callback: &call(:telemetry_handlers_watch, &1)
+      },
       %{
         name: "hot_spots",
         access: @access.hot_spots,
@@ -135,6 +153,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def prepare(mode, args) when is_map(args) do
     props =
       case mode do
+        :telemetry_handlers_watch -> @watch
         :force_gc -> @gc
         :trace_calls -> Map.merge(@common, @trace)
         :hot_spots -> @hot_spots
@@ -154,6 +173,12 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
       duration not in 50..3000 ->
         {:error, "duration_ms must be 50 to 3000"}
+
+      mode == :telemetry_handlers_watch ->
+        with {:ok, event} <- TelemetryHandlers.event(args["event"]) do
+          {:ok,
+           fn -> RuntimeInspection.run(nil, duration, {:telemetry_handlers_watch, event}) end}
+        end
 
       mode == :hot_spots ->
         limit = Map.get(args, "limit", 5)

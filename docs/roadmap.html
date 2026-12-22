@@ -170,13 +170,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="telemetry_handlers" data-p="Alta">
 <summary><span class="num">05</span><span class="title"><code>telemetry_handlers</code><b>Custo dos handlers de Telemetry</b><span class="question">Um handler está atrasando o processo que emite o evento?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + intrusive</span><a href="#telemetry_handlers">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read + intrusive</span><a href="diagnose.html#telemetry">Guia de uso</a><a href="#telemetry_handlers">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>Inventariar funções e eventos, detectar acúmulo, possíveis duplicatas e funções ausentes. Medir atividade por amostragem e observar remoções por exceção durante a janela.</p></div>
+<div><b>Escopo</b><p>Inventariar funções e eventos, detectar acúmulo, possíveis duplicatas e funções ausentes. Medir atividade por amostragem e contar falhas e comparar registros antes e depois da janela.</p></div>
 <div><b>Dependências e cuidados</b><p>Usar Telemetry quando carregada. Proteger dados de configuração. Exigir acesso intrusivo para instrumentação temporária e removê-la ao terminar.</p></div>
 <div><b>Como validar</b><p>Simular dois registros da mesma função, um handler lento e outro que falha. Distinguir funções compartilhadas por eventos diferentes. Conferir a lista ao encerrar.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"telemetry_handlers","arguments":{"event":["phoenix","endpoint","stop"]}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"telemetry_handlers","arguments":{"event":["phoenix","endpoint","stop"]}}</code></pre>
 </div>
 </details>
 <details id="bandit" data-p="Alta">
