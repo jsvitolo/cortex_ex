@@ -12,6 +12,7 @@ defmodule CortexEx.Users.Store do
           email: String.t(),
           role: String.t(),
           can_write: boolean(),
+          can_read_data: boolean(),
           inserted_by: String.t() | nil,
           inserted_at: DateTime.t() | nil
         }

@@ -23,7 +23,7 @@ defmodule CortexEx.MCP.Tools.Requests do
       },
       %{
         name: "get_request_detail",
-        access: :read,
+        access: :read_data,
         description: """
         Returns full detail of a specific request by ID, including params, headers, and timing.
         Sensitive fields (password, token, secret) are automatically filtered.
@@ -42,7 +42,7 @@ defmodule CortexEx.MCP.Tools.Requests do
       },
       %{
         name: "replay_request",
-        access: :read,
+        access: :read_data,
         description: """
         Returns a curl command and request info to replay a previous request.
         Useful for debugging — replay the exact request that caused an error.

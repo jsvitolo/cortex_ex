@@ -48,13 +48,19 @@ defmodule CortexEx.MCP.Tools do
         if allowed?(permissions, tool.access) do
           tool.callback.(arguments)
         else
-          {:error, :forbidden}
+          {:error, {:forbidden, tool.access}}
         end
     end
   end
 
+  # :read returns metadata; :read_data returns application data (state, rows,
+  # params, log and error text); :write changes something.
   defp allowed?(:admin, _access), do: true
   defp allowed?({:member, _}, :read), do: true
-  defp allowed?({:member, can_write}, :write), do: can_write
+
+  defp allowed?({:member, %{write: write, read_data: read_data}}, :read_data),
+    do: write or read_data
+
+  defp allowed?({:member, %{write: write}}, :write), do: write
   defp allowed?(_, _), do: false
 end

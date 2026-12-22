@@ -17,7 +17,7 @@ defmodule CortexEx.MCP.Tools.LiveView do
         },
         %{
           name: "live_view_assigns",
-          access: :read,
+          access: :read_data,
           description: """
           Returns the assigns of a specific LiveView process by PID.
           Large values are truncated. Only available when Phoenix.LiveView is loaded.
@@ -182,7 +182,7 @@ defmodule CortexEx.MCP.Tools.LiveView do
 
   defp get_assigns(pid) do
     socket = safe_get_socket(pid)
-    assigns = get_assigns_map(socket)
+    assigns = socket |> get_assigns_map() |> CortexEx.Redact.term()
 
     truncated =
       Enum.into(assigns, %{}, fn {k, v} ->
@@ -213,7 +213,8 @@ defmodule CortexEx.MCP.Tools.LiveView do
 
   defp truncate_value(v) when is_list(v) do
     if length(v) > 50 do
-      (Enum.take(v, 50) |> Enum.map(&truncate_value/1)) ++ ["... [truncated #{length(v) - 50} more items]"]
+      (Enum.take(v, 50) |> Enum.map(&truncate_value/1)) ++
+        ["... [truncated #{length(v) - 50} more items]"]
     else
       Enum.map(v, &truncate_value/1)
     end

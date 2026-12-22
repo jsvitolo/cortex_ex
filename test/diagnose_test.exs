@@ -24,12 +24,22 @@ defmodule CortexEx.DiagnoseTest do
   }
 
   test "read-only callers can inspect a real backlog without exposing messages" do
-    assert Enum.any?(Tools.list_for({:member, false}), &(&1.name == "diagnose"))
+    assert Enum.any?(
+             Tools.list_for({:member, %{write: false, read_data: false}}),
+             &(&1.name == "diagnose")
+           )
+
     pid = spawn(fn -> Process.sleep(:infinity) end)
     on_exit(fn -> Process.exit(pid, :kill) end)
     for _ <- 1..1000, do: send(pid, "secret-message-payload")
 
-    assert {:ok, json} = Tools.call("diagnose", %{"quick" => true}, {:member, false})
+    assert {:ok, json} =
+             Tools.call(
+               "diagnose",
+               %{"quick" => true},
+               {:member, %{write: false, read_data: false}}
+             )
+
     refute json =~ "secret-message-payload"
     report = Jason.decode!(json)
     assert report["mode"] == "quick"

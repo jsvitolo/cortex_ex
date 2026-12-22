@@ -13,14 +13,44 @@ if Code.ensure_loaded?(Ecto.Migration) do
         end
 
     Accepts `prefix: "schema_name"` on both `up/1` and `down/1`.
+
+    ## Upgrading
+
+    Each release that changes the tables adds a version. `up/1` runs every
+    version up to `:version` (default: the latest) and is safe to run again.
+    To upgrade an app that already ran an earlier version, add a migration:
+
+        defmodule MyApp.Repo.Migrations.UpgradeCortexExV2 do
+          use Ecto.Migration
+
+          def up, do: CortexEx.Migration.up(version: 2)
+          def down, do: CortexEx.Migration.down(version: 2)
+        end
+
+    `down/1` undoes versions from the latest down to `:version` (default: 1,
+    which removes the tables).
+
+    Versions:
+
+      * 1 — `cortex_ex_users` and `cortex_ex_audit_log`
+      * 2 — `cortex_ex_users.can_read_data`
     """
 
-    @current_version 1
+    @current_version 2
 
-    def up(opts \\ []), do: CortexEx.Migrations.V01.up(opts)
+    def up(opts \\ []) do
+      for v <- 1..Keyword.get(opts, :version, @current_version), do: migration(v).up(opts)
+      :ok
+    end
 
-    def down(opts \\ []), do: CortexEx.Migrations.V01.down(opts)
+    def down(opts \\ []) do
+      for v <- @current_version..Keyword.get(opts, :version, 1)//-1, do: migration(v).down(opts)
+      :ok
+    end
 
     def migrated_version, do: @current_version
+
+    defp migration(1), do: CortexEx.Migrations.V01
+    defp migration(2), do: CortexEx.Migrations.V02
   end
 end

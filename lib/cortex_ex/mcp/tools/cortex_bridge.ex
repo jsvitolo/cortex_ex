@@ -34,7 +34,7 @@ defmodule CortexEx.MCP.Tools.CortexBridge do
       },
       %{
         name: "sync_errors_to_memory",
-        access: :read,
+        access: :read_data,
         description: """
         Collects recent frequent errors (count >= 3) from the ErrorTracker
         and formats them as anti_pattern memories ready to be saved to Cortex.

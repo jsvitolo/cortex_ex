@@ -56,7 +56,7 @@ defmodule CortexEx.MCP.Tools.Oban do
         },
         %{
           name: "failed_jobs",
-          access: :read,
+          access: :read_data,
           description: """
           Returns recently failed/discarded Oban jobs with error details.
           Includes: id, worker, queue, args, errors, and attempted_at timestamp.
