@@ -43,6 +43,7 @@ defmodule CortexEx.Users.Store.Memory do
       role: fetch(attrs, :role) || "member",
       can_write: fetch(attrs, :can_write) || false,
       can_read_data: fetch(attrs, :can_read_data) || false,
+      can_intrusive: fetch(attrs, :can_intrusive) || false,
       inserted_by: fetch(attrs, :inserted_by),
       inserted_at: DateTime.utc_now()
     }
@@ -67,7 +68,7 @@ defmodule CortexEx.Users.Store.Memory do
 
         user ->
           user =
-            Enum.reduce([:role, :can_write, :can_read_data], user, fn key, acc ->
+            Enum.reduce([:role, :can_write, :can_read_data, :can_intrusive], user, fn key, acc ->
               case fetch(attrs, key) do
                 nil -> acc
                 value -> Map.put(acc, key, value)

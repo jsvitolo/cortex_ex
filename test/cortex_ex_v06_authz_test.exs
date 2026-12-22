@@ -9,9 +9,9 @@ defmodule CortexExV06AuthzTest do
   alias CortexEx.Users
   alias CortexEx.Users.Store.Memory
 
-  @reader {:member, %{write: false, read_data: false}}
-  @data_reader {:member, %{write: false, read_data: true}}
-  @writer {:member, %{write: true, read_data: false}}
+  @reader {:member, %{write: false, read_data: false, intrusive: false}}
+  @data_reader {:member, %{write: false, read_data: true, intrusive: false}}
+  @writer {:member, %{write: true, read_data: false, intrusive: false}}
 
   @read_data_tools ~w(app_config ets_lookup failed_jobs genserver_state get_config get_error_detail
                       get_errors get_logs get_request_detail live_view_assigns replay_request
@@ -130,17 +130,17 @@ defmodule CortexExV06AuthzTest do
       refute "clear_logs" in names
     end
 
-    test "writers and admins see everything" do
+    test "writers need separate access for intrusive tools" do
       all = length(Tools.list_all())
 
       # project_eval can read anything, so write access includes data tools.
-      assert length(Tools.list_for(@writer)) == all
+      assert Tools.list_for(@writer) == Enum.reject(Tools.list_all(), &(&1.access == :intrusive))
       assert length(Tools.list_for(:admin)) == all
       assert Tools.list_for(:denied) == []
     end
 
     test "every tool declares an explicit access level" do
-      assert Enum.all?(Tools.list_all(), &(&1.access in [:read, :read_data, :write]))
+      assert Enum.all?(Tools.list_all(), &(&1.access in [:read, :read_data, :write, :intrusive]))
     end
 
     test "the data tools are exactly the ones that return application data" do

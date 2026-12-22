@@ -10,6 +10,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
       field(:role, :string, default: "member")
       field(:can_write, :boolean, default: false)
       field(:can_read_data, :boolean, default: false)
+      field(:can_intrusive, :boolean, default: false)
       field(:inserted_by, :string)
 
       timestamps(type: :utc_datetime_usec)
@@ -17,7 +18,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
 
     def changeset(user, attrs) do
       user
-      |> cast(attrs, [:email, :role, :can_write, :can_read_data, :inserted_by])
+      |> cast(attrs, [:email, :role, :can_write, :can_read_data, :can_intrusive, :inserted_by])
       |> update_change(:email, &String.downcase/1)
       |> validate_required([:email])
       |> validate_format(:email, ~r/@/)

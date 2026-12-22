@@ -312,7 +312,8 @@ defmodule CortexEx.MCP.Tools.Runtime do
 
   def process_info(_), do: {:error, "pid parameter is required"}
 
-  defp parse_pid(str) when is_binary(str) do
+  @doc false
+  def parse_pid(str) when is_binary(str) do
     # Handle formats: "#PID<0.123.0>", "<0.123.0>", "0.123.0"
     cleaned =
       str

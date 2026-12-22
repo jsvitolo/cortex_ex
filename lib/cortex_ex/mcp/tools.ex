@@ -14,6 +14,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Requests,
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.Diagnose,
+    CortexEx.MCP.Tools.Inspection,
     CortexEx.MCP.Tools.Recording,
     CortexEx.MCP.Tools.Oban,
     CortexEx.MCP.Tools.Config,
@@ -36,10 +37,25 @@ defmodule CortexEx.MCP.Tools do
 
   @doc "Tools visible to a caller with the given permissions."
   def list_for(permissions) do
-    Enum.filter(list_all(), &allowed?(permissions, &1.access))
+    tools = Enum.filter(list_all(), &allowed?(permissions, &1.access))
+
+    if allowed?(permissions, :intrusive) do
+      Enum.map(tools, fn
+        %{name: "diagnose"} = tool -> CortexEx.MCP.Tools.Diagnose.with_deep_schema(tool)
+        tool -> tool
+      end)
+    else
+      tools
+    end
   end
 
   def call(name, arguments), do: call(name, arguments, :admin)
+
+  def call("diagnose", %{"deep" => true} = args, permissions) do
+    if allowed?(permissions, :intrusive),
+      do: CortexEx.MCP.Tools.Diagnose.deep(args),
+      else: {:error, {:forbidden, :intrusive}}
+  end
 
   def call(name, arguments, permissions) do
     case Enum.find(list_all(), &(&1.name == name)) do
@@ -64,5 +80,6 @@ defmodule CortexEx.MCP.Tools do
     do: write or read_data
 
   defp allowed?({:member, %{write: write}}, :write), do: write
+  defp allowed?({:member, %{intrusive: true}}, :intrusive), do: true
   defp allowed?(_, _), do: false
 end

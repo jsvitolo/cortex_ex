@@ -90,6 +90,7 @@ if Code.ensure_loaded?(Ecto.Schema) do
         role: user.role,
         can_write: user.can_write,
         can_read_data: user.can_read_data,
+        can_intrusive: user.can_intrusive,
         inserted_by: user.inserted_by,
         inserted_at: user.inserted_at
       }

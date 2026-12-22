@@ -187,6 +187,13 @@ qualquer processo.
 
 ### 4. Verificações que alteram o node, com permissão separada e motivo
 
+**Implementação parcial.** O admin pode conceder `can_intrusive`. As ferramentas
+`trace_calls` e `profile` exigem um PID local e um motivo registrado na auditoria.
+O `diagnose` com `deep: true` inclui uma nova amostragem desse PID após as
+verificações normais. Cada inspeção dura até 3 segundos e o tracing retorna
+até 100 chamadas. GC forçado, microstate accounting e rastreamento de mensagens
+continuam fora desta versão.
+
 **Problema.** As verificações mais fortes do otp_debug_mcp alteram o node:
 forçar GC (vazamento de binários), ligar microstate accounting (uso real de
 CPU) e tracing (quem manda mensagens para um processo). No otp_debug_mcp, quem
