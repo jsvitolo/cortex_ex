@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -156,6 +156,19 @@ end</pre>
 <pre><code>{"name":"break_glass","arguments":{"action":"timeline"}}
 {"name":"break_glass","arguments":{"action":"revoke","grant_id":42}}</code></pre>
 <p>Substitua 42 pelo identificador da concessão. A expiração e a revogação impedem novos usos, preservam permissões permanentes e não interrompem operações já iniciadas. Se o armazenamento não confirmar a permissão ou não conseguir registrar o uso, a autorização temporária é negada.</p>
+</section>
+<section id="schedulers">
+<h2>Onde os schedulers gastam tempo?</h2>
+<p>Execute uma coleta por vez no nó com acesso intrusivo e justificativa. Ambas aceitam janelas de 50 a 3.000 ms, com padrão de 500 ms.</p>
+<pre><code>{"name":"scheduler_time","arguments":{"duration_ms":1000,"reason":"INC-51"}}
+{"name":"long_schedules","arguments":{"duration_ms":1000,"threshold_ms":10,"reason":"INC-51"}}</code></pre>
+<p>Em <code>scheduler_time</code>, compare os grupos de schedulers normais, dirty CPU, dirty I/O e threads de polling. Cada percentual usa o tempo somado das threads do grupo, inclusive o tempo em repouso. O total em microssegundos pode exceder a duração da janela.</p>
+<ul>
+<li>Compare execução Erlang (<code>emulator</code>), coleta de lixo (<code>gc</code>), portas (<code>port</code>) e polling (<code>check_io</code>). Se <code>busy_wait</code> ou <code>nif</code> aparecerem em <code>unavailable</code>, a VM não separa esses tempos.</li>
+<li>A coleta ativa temporariamente a contabilização de microestados sem zerar os contadores. Se já estava ativa, continua ativa. Evite alterar essa configuração global ou zerar os contadores durante a janela.</li>
+<li>No OTP 28 ou superior, <code>long_schedules</code> usa uma sessão isolada e registra até 100 execuções ininterruptas com duração a partir de <code>threshold_ms</code> (1 a 1.000 ms, padrão de 10). Se <code>limit_reached</code> for verdadeiro, a coleta terminou ao atingir o limite.</li>
+<li>Comece pelos eventos mais longos. Procure funções de entrada e saída ou operações de porta recorrentes. A pausa pode vir de uma NIF, de um driver ou do escalonamento do sistema operacional. Confirme a hipótese antes de atribuir a causa.</li>
+</ul>
 </section>
 <section id="sockets">
 <h2>Como distinguir uma fila de envio de um consumidor lento?</h2>

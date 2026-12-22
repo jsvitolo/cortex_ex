@@ -245,12 +245,14 @@ footer{padding:30px 0;font-size:14px}
 <details id="scheduler_time" data-p="Alta">
 <summary><span class="num">M01</span><span class="title"><code>scheduler_time · long_schedules</code><b>Tempo dos schedulers</b><span class="question">Onde os schedulers gastam tempo?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#scheduler_time">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · intrusive</span><a href="diagnose.html#schedulers">Guia de uso</a><a href="#scheduler_time">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Separar execução Erlang, GC, portas, polling de I/O e espera ativa. Registrar execuções longas e investigar bloqueios por NIFs.</p></div>
 <div><b>Dependências e cuidados</b><p>Usar microstate accounting em janela curta e preservar monitores e configurações anteriores.</p></div>
 <div><b>Como validar</b><p>Comparar cargas de cálculo e GC. Ao cancelar, restaurar o estado anterior sem afetar outra coleta.</p></div>
 </div>
+<div class="example">Exemplos de uso · long_schedules requer OTP 28+</div><pre><code>{"name":"scheduler_time","arguments":{"duration_ms":1000,"reason":"INC-51"}}
+{"name":"long_schedules","arguments":{"duration_ms":1000,"threshold_ms":10,"reason":"INC-51"}}</code></pre>
 
 </div>
 </details>

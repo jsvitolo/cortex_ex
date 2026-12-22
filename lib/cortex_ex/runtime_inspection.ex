@@ -17,7 +17,16 @@ defmodule CortexEx.RuntimeInspection do
             :global.trans(
               {__MODULE__, self()},
               fn ->
-                inspect_target(pid, duration, operation)
+                case operation do
+                  :scheduler_time ->
+                    CortexEx.RuntimeInspection.Schedulers.measure(duration, parent)
+
+                  {:long_schedules, threshold} ->
+                    CortexEx.RuntimeInspection.Schedulers.watch(duration, threshold, parent)
+
+                  _ ->
+                    inspect_target(pid, duration, operation)
+                end
               end,
               [node()],
               0
