@@ -46,6 +46,10 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(nil, duration, {:telemetry_handlers_watch, event}) do
+    CortexEx.RuntimeInspection.HandlerWatch.run(event, duration)
+  end
+
   defp inspect_target(pid, duration, :binary_leak) do
     CortexEx.Diagnostics.BinaryRefs.scan(pid, duration)
   end

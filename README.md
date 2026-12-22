@@ -129,10 +129,10 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `call_latency`, `force_gc` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `call_latency`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
@@ -314,6 +314,39 @@ correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
 
+### Telemetry handlers
+
+Start with `telemetry_handlers` (read access). Pass `{}` for all events or
+filter by an exact event. The inventory groups registrations by event,
+function and capture type. It returns 30 groups by default (limit 1–100)
+and skips inventories above 2,000 registrations. Repeated registrations
+may use different configurations. Only loaded modules can be flagged for
+missing exports. Both findings appear in `diagnose`.
+
+```json
+{"name":"telemetry_handlers","arguments":{"event":["phoenix","endpoint","stop"]}}
+```
+
+To investigate during traffic, use `telemetry_handlers_watch` with Telemetry
+1.1+, intrusive access and an audit reason. The window defaults to 500 ms
+(range 50–3,000 ms). Attaching and detaching the temporary failure observer
+can be expensive when Telemetry uses persistent terms.
+
+```json
+{"name":"telemetry_handlers_watch","arguments":{"event":["phoenix","endpoint","stop"],"duration_ms":1000,"reason":"INC-42"}}
+```
+
+The watch samples up to 256 processes per round and 50 callback groups on
+nodes with at most 50,000 processes. Check `coverage` and `shared_across_events`.
+A long `longest_streak_ms` can include waiting or successive calls. Short
+calls may escape sampling. Failure counts are specific to the event.
+`removed` shows net decreases, which can include manual detachments.
+
+Flight Recorder tracks inventory counts passively. Only explicit watches
+contribute `handler_watch` counts to the next sample and can trigger
+`telemetry_handler_failure`. Responses omit IDs, configs, payloads and
+exception details.
+
 ### Container and VM diagnostics
 
 Use `vm_config` with read access to compare BEAM schedulers and VM limits
@@ -472,8 +505,8 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `trace_calls`, `call_latency`
-and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
+Grant `can_intrusive` in the admin UI to allow `trace_calls`, `call_latency`,
+`telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.
 Write access alone does not authorize these tools, though `project_eval`
@@ -700,6 +733,7 @@ Omitting both filters preserves the full history response.
 | `heap_growth` | 1 MiB and 10% for the same PID in all four heap rankings |
 | `binary_growth` | 10 MiB and 10% of initial BEAM binary memory |
 | `rss_gap_growth` | 32 MiB and 10% of the initial nonnegative RSS minus BEAM gap |
+| `telemetry_handler_growth` | 3 additional Telemetry registrations |
 | `ets_growth` | 1 MiB and 10% for the same table |
 | `mailbox_growth` | 100 messages for the same PID |
 | `http_latency_growth` | 50 ms and 25% in HTTP p95 |

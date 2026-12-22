@@ -131,7 +131,11 @@ defmodule CortexEx.MCP.Server do
       {kind, access} ->
         args =
           if is_map(arguments),
-            do: Map.take(arguments, ~w(reason pid duration_ms module function arity limit deep)),
+            do:
+              Map.take(
+                arguments,
+                ~w(reason pid duration_ms module function arity limit deep event)
+              ),
             else: %{}
 
         reason = if is_binary(args["reason"]), do: String.slice(args["reason"], 0, 256)

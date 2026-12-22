@@ -157,6 +157,49 @@ defmodule CortexEx.RecorderTest do
     assert Enum.any?(diff["ets_deltas"], &(&1["id"] == inspect(table) and &1["size_delta"] == 1))
   end
 
+  def handle_test_event(_, _, _, _), do: :ok
+
+  test "only explicit watch aggregates reach the next sample" do
+    call("record", %{"action" => "start"})
+    Recorder.note_handler_watch(%{error: 1, throw: 0, exit: 0, config: "secret"})
+    tick()
+    sample = call("snapshot")["sample"]
+    assert sample["handler_watch"] == %{"error" => 1, "throw" => 0, "exit" => 0, "windows" => 1}
+    assert "telemetry_handler_failure" in sample["alerts"]
+    tick()
+    refute call("snapshot")["sample"]["handler_watch"]
+  end
+
+  test "registration growth and duplicates are visible without retaining handlers" do
+    call("record", %{"action" => "start"})
+
+    for _ <- 1..3 do
+      id = make_ref()
+
+      :ok =
+        :telemetry.attach(
+          id,
+          [:cx_recorder, :handler],
+          &__MODULE__.handle_test_event/4,
+          "secret-configuration"
+        )
+
+      on_exit(fn -> :telemetry.detach(id) end)
+      tick()
+    end
+
+    last = List.last(call("history")["samples"])
+    assert last["telemetry_handlers"]["duplicate_groups"] >= 1
+    assert "telemetry_handler_growth" in last["alerts"]
+    assert "telemetry_duplicate_handler" in last["alerts"]
+    refute Jason.encode!(last) =~ "secret-configuration"
+
+    assert Enum.any?(
+             call("diagnose", %{"quick" => true})["history"]["trends"],
+             &(&1["type"] == "telemetry_handler_growth")
+           )
+  end
+
   test "VM settings and container metrics survive in history with fresh baselines after a stop" do
     call("record", %{"action" => "start"})
     initial = call("snapshot")["sample"]["vm_config"]

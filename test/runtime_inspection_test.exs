@@ -42,7 +42,8 @@ defmodule CortexEx.RuntimeInspectionTest do
   end
 
   test "only active operations require intrusive access, even for writers", %{args: args} do
-    for perms <- [@reader, @writer], name <- ~w(trace_calls call_latency force_gc) do
+    for perms <- [@reader, @writer],
+        name <- ~w(trace_calls call_latency force_gc telemetry_handlers_watch) do
       refute Enum.any?(Tools.list_for(perms), &(&1.name == name))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(name, args, perms)
 
@@ -243,6 +244,14 @@ defmodule CortexEx.RuntimeInspectionTest do
 
     gc = Map.delete(args, "duration_ms")
 
+    watch = %{
+      "event" => ["phoenix", "endpoint", "stop"],
+      "duration_ms" => 80,
+      "reason" => "INC-44"
+    }
+
+    assert request.("telemetry_handlers_watch", watch)["result"]["isError"]
+
     refute request.(
              "diagnose",
              Map.merge(args, %{"deep" => true, "quick" => true}) |> Map.delete("reason")
@@ -252,6 +261,7 @@ defmodule CortexEx.RuntimeInspectionTest do
     {:ok, _} = Users.set_can_intrusive(email, true, "admin@example.org")
     assert request.("force_gc", Map.delete(gc, "reason"))["result"]["isError"]
     refute request.("force_gc", gc)["result"]["isError"]
+    refute request.("telemetry_handlers_watch", watch)["result"]["isError"]
     refute request.("profile", args)["result"]["isError"]
 
     refute request.("hot_spots", %{"reason" => "INC-43", "duration_ms" => 200})["result"][
@@ -264,6 +274,9 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert request.("call_latency", args)["result"]["isError"]
     Audit.flush()
     records = Memory.audits()
+    watches = Enum.filter(records, &(&1[:tool_name] == "telemetry_handlers_watch"))
+    assert Enum.map(watches, & &1.result_status) == ["denied", "ok"]
+    assert List.last(watches).args["event"] == watch["event"]
     attempts = Enum.filter(records, &(&1[:tool_name] == "force_gc"))
     assert Enum.map(attempts, & &1.result_status) == ["denied", "error", "ok", "denied"]
 
