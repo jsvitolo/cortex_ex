@@ -89,7 +89,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
       case mode do
         :trace -> Map.merge(@common, @trace)
         :hot_spots -> @hot_spots
-        :profile -> @common
+        _ -> @common
       end
 
     duration = Map.get(args, "duration_ms", 500)
