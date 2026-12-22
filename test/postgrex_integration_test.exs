@@ -57,7 +57,14 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
         end)
 
       assert_receive :holding, 1000
-      waiter = Task.async(fn -> Repo.query!("SELECT 1") end)
+
+      waiter =
+        Task.async(fn ->
+          result = Repo.query!("SELECT 1")
+          send(parent, :checked_out)
+          result
+        end)
+
       eventually(fn -> hd(report()["pools"])["waiting"] == 1 end)
       CortexEx.Diagnostics.Cache.clear()
       on_exit(&CortexEx.Diagnostics.Cache.clear/0)
@@ -68,13 +75,56 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       assert [connection] = hd(saturated["pools"])["connections"]
       assert connection["owner_pid"] == inspect(owner.pid)
       assert connection["status"] == "checked_out"
+      assert connection["owner_location"]["file"] == "postgrex_integration_test.exs"
+      assert connection["owner_location"]["line"] > 0
+      assert [request] = hd(saturated["pools"])["waiters"]
+      assert request["pid"] == inspect(waiter.pid)
+      assert request["waiting_ms"] >= 0
+      assert request["location"]["file"] == "postgrex_integration_test.exs"
+      assert hd(saturated["pools"])["waiters_complete"]
+      assert_recorded_queue(owner.pid, waiter.pid)
       send(owner.pid, :release)
       Task.await(owner)
       Task.await(waiter)
       eventually(fn -> hd(report()["pools"])["ready"] == 1 end)
       assert [idle] = hd(report()["pools"])["connections"]
+      assert hd(report()["pools"])["waiters"] == []
+      assert idle["owner_location"] == nil
       assert idle["owner_pid"] == nil
       assert idle["backend_pid"] == connection["backend_pid"]
+    end
+
+    defp assert_recorded_queue(owner, waiter) do
+      recorder = start_supervised!({CortexEx.Recorder, name: __MODULE__.TestRecorder})
+      GenServer.call(recorder, :start)
+      ref = :gen_server.send_request(recorder, {:wait, 1000})
+
+      for _ <- 1..3 do
+        timer = :sys.get_state(recorder).timer
+        :erlang.cancel_timer(timer)
+        send(recorder, {:timeout, timer, :sample})
+      end
+
+      assert {:reply, %{status: :problem, alerts: alerts}} =
+               :gen_server.receive_response(ref, 1500)
+
+      assert :pool_saturation in alerts
+      history = GenServer.call(recorder, {:history, 4})
+
+      assert Enum.all?(history.samples, fn s ->
+               :pool_queue in s.alerts and match?([%{waiting: 1, ready: 0}], s.postgrex.pools)
+             end)
+
+      assert Enum.any?(history.trend.trends, &(&1.type == :pool_saturation))
+
+      for s <- history.samples do
+        data = Jason.encode!(s.postgrex)
+        refute data =~ inspect(owner)
+        refute data =~ inspect(waiter)
+        refute data =~ "location"
+      end
+
+      GenServer.call(recorder, :stop)
     end
 
     test "a second checkout by the same caller cannot inherit a transaction attribution" do

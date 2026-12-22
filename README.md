@@ -336,7 +336,22 @@ The cached `diagnose` report keeps only aggregate pool metrics.
 |---|---|
 | `backend_pid` | PostgreSQL backend ID reported by the driver |
 | `connection_pid` | BEAM process managing the connection |
-| `owner_pid` | BEAM process holding the checkout, or null for idle connections |
+| `owner_pid` | BEAM process holding the checkout, or null for idle or changed connections |
+| `owner_location` | Sampled stack frame with module, function, arity, file basename and line, when available |
+
+Each pool also includes `waiters`, up to 50 pending checkouts in queue order.
+Each entry has a BEAM `pid`, elapsed `waiting_ms` and optional `location`.
+The recorder and cached diagnosis do not collect these stacks. Live lookups
+prefer a frame outside the runtime and database libraries, falling back to
+another frame with source information. The location shows where the process
+was sampled and may differ from where it originally acquired a connection.
+No function arguments or full paths are returned.
+
+Check `waiters_complete` before interpreting the list. A changing queue,
+the display limit or an unsupported DBConnection queue layout can leave
+fewer entries than the aggregate `waiting` count. A missing queue returns
+null for the list if the pool reported waiting callers. A connection marked
+`changed` lost its original checkout during inspection.
 
 Pass a non-null `owner_pid` to `process_info` to investigate the caller.
 Local ownership is available even when the pool has no free connections.
@@ -410,6 +425,25 @@ least 100 times the last collection duration. This is a heuristic. Check
 timeout. With two or more retained samples, `diagnose.history` compares the
 oldest and latest recorded samples, including their timestamps. This window
 can predate the current diagnosis if recording has stopped.
+
+#### PostgreSQL pool history
+
+`history` and `snapshot` include local pool counts in `sample.postgrex.pools`
+alongside HTTP p95. Each row identifies the repo, partition and pool PID.
+`trend.pool_deltas` compares ready connections and waiting callers for pools
+present at both endpoints. Recording runs no SQL and stores no checkout
+owner or waiter details in the pool history.
+
+| Alert | Condition |
+|---|---|
+| `pool_queue` | At least one checkout waiting in the current sample |
+| `pool_saturation` | Waiting callers and zero ready connections in all four consecutive samples |
+| `pool_queue_growth` | More callers waiting at each of four consecutive samples |
+
+A pool restart or missing metrics breaks the four-sample sequence. The two
+trends include queue counts and `observed_ms`, the time between the first
+and last measurements. Conditions between measurements are unknown.
+Use `wait_for_problem` for new alert types and `postgrex` for live callers.
 
 #### Reading a recorded incident
 

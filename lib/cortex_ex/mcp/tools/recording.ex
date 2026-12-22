@@ -20,21 +20,21 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "history",
         :read,
-        "Recent samples with trends, ETS table sizes and processes ranked by reductions. Use snapshot for mailbox PIDs.",
+        "Recent samples with trends, PostgreSQL pools, ETS sizes and top processes by reductions. Use snapshot for mailbox PIDs.",
         %{limit: %{type: "integer", minimum: 1, maximum: 60, default: 10}},
         &history/1
       ),
       tool(
         "snapshot",
         :read,
-        "Read the latest sample or a retained id. Pass from_id to compare metrics and matching ETS tables.",
+        "Read the latest sample or a retained id. Pass from_id to compare metrics, matching ETS tables and PostgreSQL pools.",
         %{id: %{type: "integer", minimum: 1}, from_id: %{type: "integer", minimum: 1}},
         &snapshot/1
       ),
       tool(
         "wait_for_problem",
         :read,
-        "Wait for a new VM, mailbox or sustained growth alert type while recording, including ETS and HTTP p95.",
+        "Wait for a new VM, mailbox, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
         %{timeout_ms: %{type: "integer", minimum: 1, maximum: 30000, default: 15000}},
         &wait/1
       )

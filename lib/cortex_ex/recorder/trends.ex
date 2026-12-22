@@ -24,7 +24,7 @@ defmodule CortexEx.Recorder.Trends do
     queues = entities(samples, :top_processes, :pid, :message_queue_len, :mailbox_growth, 100, 0)
     tables = entities(samples, :ets_tables, :id, :memory_bytes, :ets_growth, @mib, 10)
 
-    for finding <- global ++ queues ++ tables do
+    for finding <- global ++ queues ++ tables ++ pool_trends(samples) do
       Map.merge(finding, %{from_id: first.id, to_id: last.id, samples: @window})
     end
   end
@@ -50,6 +50,42 @@ defmodule CortexEx.Recorder.Trends do
 
   defp evidence(type, metric, values) do
     %{type: type, metric: metric, values: values, delta: List.last(values) - hd(values)}
+  end
+
+  # A restarted partition has a new pool PID. Missing or unavailable metrics
+  # must break the series rather than being interpreted as zero waiting.
+  defp pools(sample) do
+    for %{pid: pid, ready: _, waiting: _} = pool <- sample.postgrex.pools,
+        into: %{},
+        do: {pid, pool}
+  end
+
+  defp pool_trends(samples) do
+    indexes = Enum.map(samples, &pools/1)
+
+    for {pid, pool} <- List.last(indexes),
+        series = Enum.map(indexes, & &1[pid]),
+        Enum.all?(series),
+        values = Enum.map(series, & &1.waiting),
+        {type, true} <- [
+          pool_saturation: Enum.all?(series, &(&1.ready == 0 and &1.waiting > 0)),
+          pool_queue_growth: rising?(values, 3, 0)
+        ] do
+      evidence(type, :waiting, values)
+      |> Map.merge(Map.take(pool, [:name, :partition, :pid]))
+      |> Map.put(:observed_ms, DateTime.diff(List.last(samples).at, hd(samples).at, :millisecond))
+    end
+  end
+
+  def pool_deltas(first, last) do
+    previous = pools(first)
+
+    for {pid, pool} <- pools(last), old = previous[pid] do
+      Map.merge(Map.take(pool, [:name, :partition, :pid]), %{
+        ready_delta: pool.ready - old.ready,
+        waiting_delta: pool.waiting - old.waiting
+      })
+    end
   end
 
   def table_deltas(first, last) do

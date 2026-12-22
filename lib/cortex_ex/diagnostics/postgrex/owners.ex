@@ -1,5 +1,6 @@
 defmodule CortexEx.Diagnostics.Postgrex.Owners do
   @moduledoc false
+  alias CortexEx.Diagnostics.Postgrex.Callers
 
   # DBConnection.Holder is private. Match only the known record layout and
   # project identifiers inside ETS, never copying the protocol state or key.
@@ -63,12 +64,20 @@ defmodule CortexEx.Diagnostics.Postgrex.Owners do
 
   defp describe(entry) do
     idle = entry.owner == entry.pool
+    location = unless idle, do: Callers.location(entry.owner)
+    stable = read(entry.table, entry.pool) == entry
 
     %{
       backend_pid: entry.backend,
       connection_pid: inspect(entry.connection),
-      owner_pid: if(not idle, do: inspect(entry.owner)),
-      status: if(idle, do: :idle, else: :checked_out)
+      owner_pid: if(stable and not idle, do: inspect(entry.owner)),
+      owner_location: if(stable, do: location),
+      status:
+        cond do
+          not stable -> :changed
+          idle -> :idle
+          true -> :checked_out
+        end
     }
   end
 

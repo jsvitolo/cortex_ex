@@ -224,6 +224,7 @@ defmodule CortexEx.Recorder do
       to: last.at,
       delta: delta,
       ets_deltas: Trends.table_deltas(first, last),
+      pool_deltas: Trends.pool_deltas(first, last),
       trends: last.trends
     }
   end
@@ -337,7 +338,14 @@ defmodule CortexEx.Recorder do
       http_p95_ms: http_p95()
     }
 
+    postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
     alerts = for f <- Diagnostics.report(vm, %{}, nil, 10).findings, do: f.type
+
+    alerts =
+      if Enum.any?(postgres.pools, &(&1.status == :queued)),
+        do: [:pool_queue | alerts],
+        else: alerts
+
     alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
 
     {%{
@@ -348,6 +356,7 @@ defmodule CortexEx.Recorder do
        sampled_processes: map_size(counters),
        top_processes: processes,
        top_reductions: reductions,
+       postgrex: postgres,
        ets_tables: tables
      }, counters}
   end

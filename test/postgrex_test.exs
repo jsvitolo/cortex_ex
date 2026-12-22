@@ -96,6 +96,35 @@ defmodule CortexEx.PostgrexTest do
     assert %{transactions: [%{owner_pid: nil}]} = Owners.correlate(server, [one])
   end
 
+  test "waiter details favor older checkouts and are bounded independently of queue counts" do
+    alias CortexEx.Diagnostics.Postgrex.Callers
+    table = :ets.new(DBConnection.ConnectionPool.Queue, [:ordered_set, :protected])
+    now = System.monotonic_time(:millisecond)
+    for n <- 1..51, do: :ets.insert(table, {{now - n * 100, n, {self(), make_ref()}}})
+    :ets.insert(table, {{now, make_ref()}})
+    rows = [%{pid: inspect(self()), waiting: 51}]
+    assert [%{waiters: waiters, waiters_complete: false}] = Callers.attach(rows, [table])
+    assert length(waiters) == 50
+    assert hd(waiters).waiting_ms >= 5100
+    assert Enum.all?(waiters, &(&1.pid == inspect(self())))
+    assert [%{waiters: nil, waiters_complete: false}] = Callers.attach(rows, [])
+    :ets.delete(table)
+    assert [%{waiters: nil, waiters_complete: false}] = Callers.attach(rows, [table])
+  end
+
+  test "unavailable or expired checkout requests do not expose stale callers" do
+    alias CortexEx.Diagnostics.Postgrex.Callers
+    {pid, ref} = spawn_monitor(fn -> :ok end)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _}
+    table = :ets.new(DBConnection.ConnectionPool.Queue, [:ordered_set, :protected])
+    :ets.insert(table, {{System.monotonic_time(:millisecond), 1, {pid, make_ref()}}})
+
+    assert [%{waiters: [], waiters_complete: false}] =
+             Callers.attach([%{pid: inspect(self()), waiting: 1}], [table])
+
+    assert Callers.location(pid) == nil
+  end
+
   test "reports omitted pools when the concurrency budget is exceeded" do
     targets = List.duplicate({"Repo", %{pid: {1, 0}, opts: [pool: Pool]}}, 35)
     assert %{omitted: 3, pools: pools} = Postgrex.pools(targets)
