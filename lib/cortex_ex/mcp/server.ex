@@ -144,6 +144,12 @@ defmodule CortexEx.MCP.Server do
               ),
             else: %{}
 
+        args =
+          if kind == "trace_port" and is_map(arguments) and
+               Tools.Sockets.valid_port?(arguments["port"]),
+             do: Map.put(args, "port", arguments["port"]),
+             else: args
+
         reason = if is_binary(args["reason"]), do: String.slice(args["reason"], 0, 256)
 
         metadata = %{

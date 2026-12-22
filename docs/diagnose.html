@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,22 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="sockets">
+<h2>Como distinguir uma fila de envio de um consumidor lento?</h2>
+<p>Comece com <code>socket_tuning</code>. A ferramenta compara duas amostras de TCP e UDP e agrupa os sockets por processo proprietário. O intervalo padrão é 250 ms e aceita de 50 a 3.000 ms. Nenhuma opção é alterada.</p>
+<pre><code>{"name":"socket_tuning","arguments":{"window_ms":1000}}</code></pre>
+<ol>
+<li>Confira <code>coverage</code> e <code>elapsed_ms</code>. Cada consulta mostra até 32 entradas. Se a porta fechar ou deixar de responder, a primeira amostra pode aparecer com <code>closed_or_unavailable</code>.</li>
+<li>Em <code>inet</code>, compare <code>initial_queue_bytes</code>, <code>queue_bytes</code> e <code>options.sndbuf</code>. Uma fila presente nas duas amostras justifica conferir a velocidade de leitura do outro lado. Nos sockets nativos e no backend <code>socket</code>, acompanhe <code>delta.write_waits</code> e <code>writers</code>. Uma fila nula significa que a métrica está indisponível.</li>
+<li>O sinal <code>active_owner_backlog</code> exige modo ativo, tráfego recebido e crescimento da caixa do mesmo proprietário para pelo menos 100 mensagens. Investigue também outras fontes de mensagens desse processo.</li>
+<li>O sinal <code>small_writes_with_nagle</code> aparece com Nagle habilitado, pelo menos dez envios e média de até 256 bytes. Compare a latência antes de considerar mudanças na configuração.</li>
+</ol>
+<p>Use <code>port_info</code> com <code>{}</code> para incluir programas externos e drivers. Para detalhar um recurso, copie o identificador local da listagem. As duas ferramentas aceitam <code>#Port</code> e <code>#Socket</code> com acesso de leitura.</p>
+<pre><code>{"name":"port_info","arguments":{"port":"#Port&lt;0.42&gt;"}}</code></pre>
+<p>Para observar aberturas e fechamentos, use <code>trace_port</code> com OTP 27 ou superior, <code>can_intrusive</code> e justificativa de auditoria. Informe uma porta BEAM específica ou omita <code>port</code> em nós com até 256 portas. Referências <code>#Socket</code> ficam fora desse tracing.</p>
+<pre><code>{"name":"trace_port","arguments":{"duration_ms":1000,"reason":"INC-49"}}</code></pre>
+<p>A sessão isolada para após 200 eventos, incluindo vínculos, ou ao fim da janela de 50 a 3.000 ms. O padrão é 500 ms. A leitura dos contadores a cada 25 ms pode perder operações de portas muito breves ou as últimas escritas antes do fechamento. O relatório omite endereços, comandos e conteúdo das mensagens.</p>
 </section>
 <section id="crash-dump">
 <h2>Como investigar uma queda com o nó desligado?</h2>

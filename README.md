@@ -129,10 +129,10 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
+| `:intrusive` | `trace_calls`, `trace_port`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
@@ -313,6 +313,53 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Socket and port diagnostics
+
+Start with either read-only tool. Neither changes socket settings. Addresses,
+command lines and payloads are excluded from reports.
+
+```json
+{"name":"socket_tuning","arguments":{"window_ms":1000}}
+```
+
+`socket_tuning` takes two samples 50–3,000 ms apart (default 250 ms).
+`port_info` takes one snapshot and also includes BEAM drivers and external
+program ports. Pass `{}` to list up to 32 entries or select an exact
+`port` ID from the inventory. Both accept local `#Port<...>` and
+`#Socket<...>` IDs. Check `coverage` for omissions and failed reads.
+A socket that disappears can retain its first sample with
+`closed_or_unavailable`. Owner counts refer to the returned entries.
+
+```json
+{"name":"port_info","arguments":{"port":"#Port<0.42>"}}
+```
+
+- The inet backend reports pending send bytes. For the socket backend
+  and native sockets, check `writers` and the change in `write_waits`.
+  A null queue means the counter is unavailable. Compare sustained queues
+  with `sndbuf` and the rate at which the peer reads.
+- `small_writes_with_nagle` requires TCP_NODELAY off, at least ten sends
+  and a mean of at most 256 bytes per send. Measure request latency before
+  deciding whether to change anything.
+- `active_owner_backlog` requires active delivery, incoming bytes and
+  a growing owner mailbox with at least 100 messages. Other senders
+  can contribute to that mailbox.
+
+For an audited lifecycle trace use `trace_port` with `can_intrusive` and
+a reason. Select one BEAM port or omit `port` to include existing and new
+ports on a node with up to 256 ports. Native socket references cannot be
+traced as BEAM ports.
+
+```json
+{"name":"trace_port","arguments":{"duration_ms":1000,"reason":"INC-49"}}
+```
+
+The isolated OTP 27+ session stops after 200 lifecycle events (including
+link events) or 50–3,000 ms (default 500 ms). It samples byte counters
+every 25 ms without tracing sends or receives. Byte totals are lower
+bounds because short-lived ports and final writes may escape sampling.
+These tools share the per-node runtime inspection lock.
 
 ### Offline crash dump diagnostics
 
@@ -632,7 +679,7 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `trace_calls`, `call_latency`,
+Grant `can_intrusive` in the admin UI to allow `trace_calls`, `trace_port`, `call_latency`,
 `bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.

@@ -218,13 +218,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="socket_tuning" data-p="Média">
 <summary><span class="num">09</span><span class="title"><code>socket_tuning</code><b>Rede, sockets e portas</b><span class="question">A lentidão vem da rede, de um consumidor lento ou de uma fila de envio?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read + intrusive</span><a href="#socket_tuning">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso · read + intrusive</span><a href="diagnose.html#sockets">Guia de uso</a><a href="#socket_tuning">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Agrupar TCP e UDP por proprietário. Mostrar opções, tráfego e filas. Investigar Nagle, modo ativo, buffers e bloqueio de escrita. Incluir port_info para sockets e programas externos e trace_port para abertura, fechamento e volume.</p></div>
 <div><b>Dependências e cuidados</b><p>Suportar os backends disponíveis de sockets. Mascarar endereços. Limitar a captura de eventos de portas sem armazenar payload. Usar sessão isolada para tracing.</p></div>
 <div><b>Como validar</b><p>Comparar conexão ociosa e cliente lento. Fechar uma porta no meio da coleta e verificar resultado parcial. Não sugerir mudança de configuração sem métricas que a sustentem.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"socket_tuning","arguments":{"window_ms":1000}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"socket_tuning","arguments":{"window_ms":1000}}</code></pre>
 </div>
 </details>
 <details id="break_glass" data-p="Média">

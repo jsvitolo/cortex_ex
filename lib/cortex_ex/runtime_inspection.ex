@@ -46,6 +46,12 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(nil, duration, {mode, id}) when mode in [:socket_tuning, :port_info],
+    do: CortexEx.Diagnostics.Sockets.run(mode, duration, id)
+
+  defp inspect_target(nil, duration, {:trace_port, id}),
+    do: CortexEx.RuntimeInspection.PortTrace.run(id, duration)
+
   defp inspect_target(nil, duration, :bandit_watch),
     do: CortexEx.RuntimeInspection.BanditWatch.run(duration)
 
