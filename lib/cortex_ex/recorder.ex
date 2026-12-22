@@ -3,6 +3,7 @@ defmodule CortexEx.Recorder do
   use GenServer
 
   alias CortexEx.Diagnostics
+  alias CortexEx.Diagnostics.Memory
   alias CortexEx.Recorder.Trends
 
   def start_link(opts) do
@@ -58,6 +59,7 @@ defmodule CortexEx.Recorder do
       top: top,
       tables: tables,
       previous: %{},
+      gc: nil,
       hot_spots: %{},
       consecutive: 0,
       capacity: min(3600, div(minutes * 60_000, interval) + 1),
@@ -170,6 +172,23 @@ defmodule CortexEx.Recorder do
      }, state}
   end
 
+  defp request(:heap_growth, state) do
+    last = latest(state)
+    trends = if last, do: Enum.filter(last.trends, &(&1.type == :heap_growth)), else: []
+
+    result = %{
+      running: state.timer != nil,
+      sample_id: last && last.id,
+      at: last && last.at,
+      window: Trends.window(),
+      consecutive_samples: if(last, do: last.heap_window, else: 0),
+      top_heaps: if(last, do: last.top_heaps, else: []),
+      trends: trends
+    }
+
+    {result, state}
+  end
+
   defp request(:trend, state) do
     first = lookup(state, :ets.first(state.table))
     last = latest(state)
@@ -264,7 +283,10 @@ defmodule CortexEx.Recorder do
     prune(state)
     recent = recent(state, :ets.last(state.table), state.consecutive, [])
     previous = if recent == [], do: %{}, else: state.previous
-    {sample, counters} = collect(state, previous)
+    {sample, counters, gc} = collect(state, previous)
+    pressure = Memory.gc_delta(if(recent != [], do: state.gc), gc)
+    sample = Map.put(sample, :gc_pressure, pressure)
+    sample = Map.put(sample, :heap_window, length(recent) + 1)
 
     sample =
       if state.hot_spots == %{}, do: sample, else: Map.put(sample, :hot_spots, state.hot_spots)
@@ -276,6 +298,7 @@ defmodule CortexEx.Recorder do
     state = %{
       state
       | previous: counters,
+        gc: gc,
         hot_spots: %{},
         consecutive: min(length(recent) + 1, Trends.window() - 1)
     }
@@ -310,16 +333,19 @@ defmodule CortexEx.Recorder do
 
   defp collect(state, previous) do
     vm = Diagnostics.vm_metrics(Map.new(:erlang.memory()))
+    native = Memory.native(vm.memory_bytes.total)
+    gc = Memory.gc_snapshot()
     pids = Process.list() |> List.delete(self()) |> Diagnostics.sample_processes()
 
     counters =
       for pid <- pids,
-          info = Process.info(pid, [:message_queue_len, :memory, :reductions]),
+          info = Process.info(pid, [:message_queue_len, :memory, :reductions, :total_heap_size]),
           into: %{} do
         {pid,
          %{
            queue: info[:message_queue_len],
            memory: info[:memory],
+           heap_words: info[:total_heap_size],
            reductions: info[:reductions],
            at: System.monotonic_time(:millisecond)
          }}
@@ -363,6 +389,10 @@ defmodule CortexEx.Recorder do
     metrics = %{
       memory_bytes: vm.memory_bytes.total,
       binary_bytes: vm.memory_bytes.binary,
+      rss_bytes: native.rss_bytes,
+      rss_minus_beam_bytes: native.rss_minus_beam_bytes,
+      gc_collections: gc.collections,
+      gc_reclaimed_bytes: gc.reclaimed_bytes,
       ets_bytes: vm.memory_bytes.ets,
       process_bytes: vm.memory_bytes.processes,
       processes: vm.limits.process_count.used,
@@ -390,10 +420,12 @@ defmodule CortexEx.Recorder do
        alerts: alerts,
        sampled_processes: map_size(counters),
        top_processes: processes,
+       top_heaps: Memory.top_heaps(counters, state.top),
+       rss_source: native.source,
        top_reductions: reductions,
        postgrex: postgres,
        ets_tables: tables
-     }, counters}
+     }, counters, gc}
   end
 
   defp http_p95 do

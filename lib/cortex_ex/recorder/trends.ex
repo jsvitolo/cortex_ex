@@ -12,6 +12,8 @@ defmodule CortexEx.Recorder.Trends do
 
     metrics = [
       {:memory_growth, :memory_bytes, 10 * @mib, 10},
+      {:binary_growth, :binary_bytes, 10 * @mib, 10},
+      {:rss_gap_growth, :rss_minus_beam_bytes, 32 * @mib, 10},
       {:http_latency_growth, :http_p95_ms, 50, 25}
     ]
 
@@ -19,12 +21,15 @@ defmodule CortexEx.Recorder.Trends do
       for {type, key, minimum, percent} <- metrics,
           values = Enum.map(samples, & &1.metrics[key]),
           rising?(values, minimum, percent),
+          type != :rss_gap_growth or hd(values) >= 0,
           do: evidence(type, key, values)
 
     queues = entities(samples, :top_processes, :pid, :message_queue_len, :mailbox_growth, 100, 0)
     tables = entities(samples, :ets_tables, :id, :memory_bytes, :ets_growth, @mib, 10)
 
-    for finding <- global ++ queues ++ tables ++ pool_trends(samples) do
+    heaps = entities(samples, :top_heaps, :pid, :heap_bytes, :heap_growth, @mib, 10)
+
+    for finding <- global ++ queues ++ tables ++ heaps ++ pool_trends(samples) do
       Map.merge(finding, %{from_id: first.id, to_id: last.id, samples: @window})
     end
   end
@@ -33,9 +38,13 @@ defmodule CortexEx.Recorder.Trends do
 
   # A missing measurement or a different entity breaks the sequence.
   defp entities(samples, group, identity, key, type, minimum, percent) do
-    indexes = Enum.map(samples, &Map.new(&1[group], fn item -> {item[identity], item[key]} end))
+    indexes =
+      Enum.map(
+        samples,
+        &Map.new(Map.get(&1, group, []), fn item -> {item[identity], item[key]} end)
+      )
 
-    for item <- List.last(samples)[group],
+    for item <- Map.get(List.last(samples), group, []),
         values = Enum.map(indexes, & &1[item[identity]]),
         rising?(values, minimum, percent) do
       Map.merge(evidence(type, key, values), Map.take(item, [identity, :name]))

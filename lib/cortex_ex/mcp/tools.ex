@@ -15,6 +15,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.Diagnose,
     CortexEx.MCP.Tools.Inspection,
+    CortexEx.MCP.Tools.Memory,
     CortexEx.MCP.Tools.Recording,
     CortexEx.MCP.Tools.Oban,
     CortexEx.MCP.Tools.Config,

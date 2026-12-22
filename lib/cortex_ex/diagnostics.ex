@@ -1,7 +1,7 @@
 defmodule CortexEx.Diagnostics do
   @moduledoc false
 
-  alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Postgrex, Supervisors}
+  alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Memory, Postgrex, Supervisors}
 
   @max_processes 10_000
   @supervisor_budget_ms 300
@@ -21,7 +21,7 @@ defmodule CortexEx.Diagnostics do
     :supervisor_restarts,
     :pool_queue
   ]
-  @memory_step "Compare memory with process_info over time before assuming a leak."
+  @memory_step "Compare heap_growth and binary_leak for this PID before assuming a leak."
   @limits [
     {:atom_table, :atom_count, :atom_limit, "Check for unbounded atom creation from input."},
     {:process_count, :process_count, :process_limit,
@@ -45,6 +45,8 @@ defmodule CortexEx.Diagnostics do
     # Walk the supervisors while the processes are being sampled.
     supervisors_task = Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
 
+    gc_start = unless quick, do: Memory.gc_snapshot()
+
     {before, ets_before, edges_before} =
       if quick do
         {nil, nil, nil}
@@ -55,6 +57,8 @@ defmodule CortexEx.Diagnostics do
         Process.sleep(250)
         {initial, ets, edges}
       end
+
+    gc_pressure = if gc_start, do: Memory.gc_delta(gc_start, Memory.gc_snapshot())
 
     current =
       collect(sample, [
@@ -89,11 +93,16 @@ defmodule CortexEx.Diagnostics do
 
     extra =
       Postgrex.findings(postgres.pools) ++
-      Supervisors.findings(supervisors.supervisors) ++
+        Supervisors.findings(supervisors.supervisors) ++
         Ets.findings(ets_now, ets_before) ++
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
+    |> Map.put(:memory, %{
+      breakdown: Memory.breakdown(memory),
+      native: Memory.native(memory.total),
+      gc_pressure: gc_pressure
+    })
     |> Map.put(:coverage, coverage)
     |> Map.put(:postgrex, postgres)
   end

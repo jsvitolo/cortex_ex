@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,20 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="memoria">
+<h2>Como investigar o crescimento de memória</h2>
+<p>Comece por <code>diagnose.memory</code>. A seção <code>signals</code> relaciona as tendências mais recentes do Flight Recorder aos próximos passos. As cinco ferramentas abaixo usam permissão de leitura. Nenhuma delas força GC.</p>
+<ol>
+<li>Compare <code>memory_breakdown</code> antes e depois da carga. Veja quanto cresceu em processos, binários, ETS, código e átomos. Compare o uso com a memória reservada pelos alocadores.</li>
+<li>Use <code>heap_growth</code> para localizar PIDs cujo heap cresce em quatro amostras consecutivas. Confira a data e se o gravador está ativo. Sem histórico suficiente, a ausência de alertas é inconclusiva.</li>
+<li>Se a memória de binários subiu, chame <code>binary_leak</code> e confira <code>coverage.partial</code>. Repita com um PID específico para investigar uma alocação grande.</li>
+<li>Consulte <code>gc_pressure</code> para comparar frequência de coletas e bytes recuperados por segundo sob carga semelhante. O diagnóstico rápido não calcula essa taxa.</li>
+<li>Em <code>native_memory</code>, confira a origem do RSS e a diferença para o total da BEAM. Sem suporte do sistema, o RSS fica nulo. Uma diferença isolada não identifica um vazamento nativo.</li>
+</ol>
+<pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;"}}</code></pre>
+<p>Uma fatia de 1 KiB pode manter um binário de vários MiB em memória. A ferramenta observa a alocação subjacente, sem ler o conteúdo ou medir a fatia. Verifique onde o código armazena a referência antes de avaliar <code>:binary.copy/1</code>.</p>
+<aside>O campo <code>unique_bytes</code> conta cada alocação observada uma vez. Os valores por processo podem se sobrepor. O compartilhamento é uma estimativa. A coleta automática do gravador registra apenas os totais da VM e os rankings, sem varrer referências.</aside>
 </section>
 <section id="limiares">
 <h2>Quando um sinal vira alerta</h2>

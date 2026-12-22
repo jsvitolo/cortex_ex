@@ -21,7 +21,7 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "history",
         :read,
-        "Recent samples with trends, PostgreSQL pools, ETS sizes top processes by reductions and aggregate counts from explicit hot_spots inspections. Set repo for pool history, peak queue and HTTP p95 at that sample.",
+        "Recent samples with trends, PostgreSQL pools, heap growth, GC activity, RSS, ETS sizes, top processes by reductions and aggregate counts from explicit hot_spots inspections. Set repo for pool history, peak queue and HTTP p95 at that sample.",
         %{
           limit: %{type: "integer", minimum: 1, maximum: 60, default: 10},
           repo: %{

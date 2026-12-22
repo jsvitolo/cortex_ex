@@ -15,6 +15,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         Check the local BEAM for resource pressure, scheduler backlog, long mailboxes,
         large processes and ETS tables, supervisor restart loops, callers blocked on
         one process, call deadlocks, allocator fragmentation and busy processes.
+        Includes memory categories, RSS when available, sampled GC activity and recorded heap trends. Never forces GC.
         Checks local Ecto PostgreSQL checkout queues without querying the database.
         Returns ranked findings, evidence and next steps.
         Correlates findings with recent HTTP latency, errors, slow telemetry events,
@@ -114,6 +115,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
       |> Map.put(:cache, %{hit: hit, age_ms: age})
       |> Conclusions.enrich()
       |> CortexEx.Recorder.attach_trend()
+      |> CortexEx.Diagnostics.Memory.attach_signals(limit)
 
     {:ok, Jason.encode!(response)}
   end

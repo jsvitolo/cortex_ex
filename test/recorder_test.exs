@@ -157,6 +157,45 @@ defmodule CortexEx.RecorderTest do
     assert Enum.any?(diff["ets_deltas"], &(&1["id"] == inspect(table) and &1["size_delta"] == 1))
   end
 
+  test "heap history is passive, tracks quiet PIDs and resets its window after stop" do
+    assert %{"running" => false, "consecutive_samples" => 0, "top_heaps" => []} =
+             call("heap_growth")
+
+    parent = self()
+
+    worker =
+      spawn(fn ->
+        data = Enum.to_list(1..300_000)
+        send(parent, :allocated)
+
+        receive do
+          :read -> send(parent, data)
+        end
+      end)
+
+    on_exit(fn -> Process.exit(worker, :kill) end)
+    assert_receive :allocated, 1000
+    call("record", %{"action" => "start"})
+    assert %{"consecutive_samples" => 1, "top_heaps" => heaps} = call("heap_growth")
+    assert Enum.any?(heaps, &(&1["pid"] == inspect(worker) and &1["heap_bytes"] >= 1_000_000))
+    assert is_nil(call("snapshot")["sample"]["gc_pressure"])
+    Process.sleep(5)
+    tick()
+    sample = call("snapshot")["sample"]
+    assert sample["gc_pressure"]["elapsed_ms"] > 0
+    assert sample["metrics"]["gc_collections"] > 0
+    assert Map.has_key?(sample["metrics"], "rss_bytes")
+    assert List.last(call("history")["samples"])["top_heaps"] == sample["top_heaps"]
+    tick()
+    tick()
+    assert call("heap_growth")["consecutive_samples"] == 4
+    call("record", %{"action" => "stop"})
+    call("record", %{"action" => "start"})
+    tick()
+    assert call("heap_growth")["consecutive_samples"] == 1
+    assert is_nil(call("snapshot")["sample"]["gc_pressure"])
+  end
+
   test "reductions rank interval work, omit exited PIDs and reset across a stop" do
     parent = self()
 

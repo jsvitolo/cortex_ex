@@ -146,13 +146,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="binary_leak" data-p="Alta">
 <summary><span class="num">03</span><span class="title"><code>binary_leak</code><b>Retenção de memória e binários</b><span class="question">Quais processos mantêm memória alocada depois que a carga diminui?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read</span><a href="#binary_leak">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read</span><a href="diagnose.html#memoria">Guia de uso</a><a href="#binary_leak">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>Cruzar memory_breakdown, heap_growth, gc_pressure e native_memory com referências a binários, tamanho das tabelas ETS e histórico. Sinalizar candidatos a retenção e sugerir quando avaliar binary.copy.</p></div>
-<div><b>Dependências e cuidados</b><p>Começar pela coleta passiva. Distinguir memória compartilhada de memória exclusiva e registrar a origem do RSS. Manter a leitura passiva. Solicitar GC apenas com a ferramenta separada <code>force_gc</code>, um PID local, permissão intrusiva e motivo explícito.</p></div>
+<div><b>Escopo</b><p>Cruzar memory_breakdown, heap_growth, gc_pressure e native_memory com referências a binários, tamanho das tabelas ETS e histórico. Sinalizar candidatos a retenção e sugerir quando avaliar <code>:binary.copy/1</code>.</p></div>
+<div><b>Dependências e cuidados</b><p>A análise passiva estima o compartilhamento de binários e registra a origem do RSS. Solicitar GC apenas com a ferramenta separada <code>force_gc</code>, um PID local, permissão intrusiva e motivo explícito.</p></div>
 <div><b>Como validar</b><p>Comparar um sub-binário retido com uma cópia independente. Evitar somar o mesmo binário várias vezes. Uma divergência de RSS isolada não comprova vazamento.</p></div>
 </div>
-<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;"}}</code></pre>
+<div class="example">Exemplo de parâmetros MCP</div><pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;"}}</code></pre>
 </div>
 </details>
 <details id="vm_config" data-p="Alta">

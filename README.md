@@ -129,7 +129,7 @@ a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `call_latency`, `force_gc` | members with `can_intrusive` |
@@ -313,6 +313,41 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Investigating memory growth
+
+All five memory tools use read access. They never request garbage collection,
+start the Flight Recorder or expose binary contents. See the
+[Portuguese investigation guide](docs/diagnose.html#memoria).
+
+| Tool | Arguments | Evidence |
+|---|---|---|
+| `memory_breakdown` | `{}` | BEAM allocation categories in bytes and allocator carriers. Used process and atom bytes are subsets of their categories. |
+| `heap_growth` | `{}` | Largest total heaps and trends in the latest retained sample. Check `running`, `at` and `consecutive_samples` before interpreting the results. |
+| `gc_pressure` | `{}` | Node-wide collections and reclaimed bytes over about 250 ms, including rates based on elapsed time. Activity includes the observer and does not measure pauses. |
+| `native_memory` | `{}` | OS RSS, BEAM total and their signed difference. Uses Linux VmRSS or macOS `/bin/ps` with a 100 ms timeout. Missing RSS and differences are null. |
+| `binary_leak` | `{}` or `{"pid":"#PID<0.123.0>"}` | Largest referenced off-heap binaries by process. Follow up with an explicit PID under similar load. |
+
+`diagnose.memory` includes the breakdown, RSS comparison, GC activity
+(null in quick mode) and suggested next steps from the latest recorder
+trends. Signals refresh independently of the cached BEAM sample. An RSS
+gap can reflect allocator reservations, shared mappings or measurement
+timing. A growing heap can reflect ordinary activity before a collection.
+
+Binary inspection is on demand and shares the runtime inspection lock.
+Without a PID it randomly selects up to 500 processes. Above 50,000
+processes, specify one local PID. The worker checks a 500 ms budget
+between PIDs and processes up to 1,024 references per PID and 6,000 total.
+OTP returns a PID’s metadata in one call before these limits are applied.
+An oversized response can interrupt the isolated worker.
+
+Check `coverage.partial` and `coverage.omitted_rows`. Up to ten rows are
+shown. `unique_bytes` counts each observed backing allocation once across
+the scan. Per-process totals can overlap. Sharing is estimated from reference
+counts and exclusivity is unknown for truncated rows. References may await
+normal GC. A small retained slice can pin a large allocation. Evaluate
+`:binary.copy/1` at the retention site only after checking the code and
+measuring the trade-off. The tool cannot infer slice length or prove a leak.
 
 ### Finding hot functions
 
@@ -597,6 +632,10 @@ Omitting both filters preserves the full history response.
   bytes. The recorder never reads rows. `trend.ets_deltas` compares the same
   table IDs in both snapshots. A recreated table with the same name starts
   a separate history.
+- `top_heaps` ranks total heap bytes independently of mailbox length, using
+  the configured process ranking size. `gc_pressure` compares successive
+  samples and resets across stops. RSS and cumulative GC counters appear
+  under `metrics`. Binary reference scans are never scheduled.
 - `top_reductions` ranks processes by work since the previous sample. It reports
   the delta, reductions per second and share of positive deltas across matched
   PIDs. Reductions approximate BEAM work and cannot measure CPU time directly.
@@ -609,6 +648,9 @@ Omitting both filters preserves the full history response.
 | Alert | Minimum increase over four samples |
 |---|---|
 | `memory_growth` | 10 MiB and 10% of initial BEAM memory |
+| `heap_growth` | 1 MiB and 10% for the same PID in all four heap rankings |
+| `binary_growth` | 10 MiB and 10% of initial BEAM binary memory |
+| `rss_gap_growth` | 32 MiB and 10% of the initial nonnegative RSS minus BEAM gap |
 | `ets_growth` | 1 MiB and 10% for the same table |
 | `mailbox_growth` | 100 messages for the same PID |
 | `http_latency_growth` | 50 ms and 25% in HTTP p95 |
