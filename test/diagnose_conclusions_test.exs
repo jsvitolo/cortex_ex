@@ -1,5 +1,10 @@
 defmodule CortexEx.DiagnoseConclusionsTest do
   use ExUnit.Case
+
+  setup do
+    CortexEx.Diagnostics.Cache.clear()
+  end
+
   alias CortexEx.Diagnostics.Conclusions
   alias CortexEx.{RequestTracker, ErrorTracker, TelemetryTracker, LoggerBackend}
   alias CortexEx.MCP.Tools

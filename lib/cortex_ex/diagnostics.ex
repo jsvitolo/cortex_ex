@@ -28,12 +28,18 @@ defmodule CortexEx.Diagnostics do
     {:port_count, :port_count, :port_limit, "Check for unclosed sockets or external programs."}
   ]
 
-  def run(quick, limit) do
+  @doc false
+  def sample_processes(pids) do
+    if length(pids) > @max_processes, do: Enum.take_random(pids, @max_processes), else: pids
+  end
+
+  def run(quick, limit), do: quick |> collect_report(limit) |> Conclusions.enrich()
+
+  def collect_report(quick, limit) do
     memory = :erlang.memory() |> Map.new()
     pids = Process.list() |> List.delete(self())
     # Random sample so large nodes don't always skip the newest processes.
-    sample =
-      if length(pids) > @max_processes, do: Enum.take_random(pids, @max_processes), else: pids
+    sample = sample_processes(pids)
 
     # Walk the supervisors while the processes are being sampled.
     supervisors_task = Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
@@ -95,7 +101,6 @@ defmodule CortexEx.Diagnostics do
 
     report(vm, current, before, limit, extra)
     |> Map.put(:coverage, coverage)
-    |> Conclusions.enrich()
   end
 
   # The dirty CPU queue follows all normal queues, including those of offline schedulers.

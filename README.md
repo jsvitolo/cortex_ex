@@ -289,6 +289,12 @@ defaults to 10. `finding_count` and `status` reflect all findings before
 limiting output. Only one `diagnose` call runs per node at a time; a
 concurrent call returns an error instead of waiting.
 
+Each node caches one BEAM report per mode (`quick` and `sampled`) for three
+seconds. Changing `limit` reuses the same sample. Check `cache.hit` and
+`cache.age_ms` before comparing measurements. Cache hits do not extend the
+expiry. Application signals and conclusions are recomputed for the returned
+findings on every call.
+
 The tool lists local PIDs once and inspects all of them, excluding the caller,
 or a random sample of 10,000 when there are more. Check `coverage.truncated`
 and `coverage.sampled` for partial coverage.

@@ -1,7 +1,13 @@
 defmodule CortexEx.DiagnoseTest do
   use ExUnit.Case
 
+  setup do
+    CortexEx.Diagnostics.Cache.clear()
+  end
+
   alias CortexEx.Diagnostics
+  alias CortexEx.Diagnostics.Cache
+  alias CortexEx.MCP.Tools.Diagnose
   alias CortexEx.MCP.{Server, Tools}
 
   test "dirty CPU backlog does not trigger a normal scheduler alert" do
@@ -171,5 +177,57 @@ defmodule CortexEx.DiagnoseTest do
 
     assert %{status: :warning, findings: [%{type: :large_process}]} =
              Diagnostics.report(@vm, %{self() => current}, nil, 10)
+  end
+
+  test "resource scores are relative to the warning threshold within the VM group" do
+    vm = put_in(%{@vm | run_queue: 9}, [:limits, :port_count, :used], 94)
+    # 94/80 exceeds 9/8, but 94/100 would rank below the run queue.
+    assert %{findings: [%{type: :port_count}, %{type: :run_queue}]} =
+             Diagnostics.report(vm, %{}, nil, 2)
+  end
+
+  test "large samples include processes beyond the first 10,000 without duplicates" do
+    :rand.seed(:exsss, {1, 2, 3})
+    pids = Enum.to_list(1..20_000)
+    sample = Diagnostics.sample_processes(pids)
+    assert length(sample) == 10_000
+    assert MapSet.size(MapSet.new(sample)) == 10_000
+    assert Enum.any?(sample, &(&1 > 10_000))
+    assert Diagnostics.sample_processes([self()]) == [self()]
+  end
+
+  test "encoding and collection failures return errors and do not poison the cache" do
+    assert {:error, "diagnose failed:" <> _} =
+             Diagnose.run(true, 10, fn _, _ -> %{findings: [], invalid: <<255>>} end)
+
+    assert :miss = Cache.get(true)
+
+    assert {:error, "diagnose failed: unavailable"} =
+             Diagnose.run(true, 10, fn _, _ -> raise "unavailable" end)
+
+    assert :miss = Cache.get(true)
+  end
+
+  test "a new limit reuses the same sample and modes remain independent" do
+    vm = put_in(%{@vm | run_queue: 9}, [:limits, :port_count, :used], 94)
+
+    assert {:ok, first} =
+             Diagnose.run(true, 1, fn true, 50 ->
+               Diagnostics.report(vm, %{}, nil, 50)
+             end)
+
+    assert %{"cache" => %{"hit" => false}, "findings" => [_], "finding_count" => 2} =
+             Jason.decode!(first)
+
+    assert {:ok, second} = Tools.call("diagnose", %{"quick" => true, "limit" => 2})
+    assert %{"cache" => %{"hit" => true}, "findings" => [_, _]} = Jason.decode!(second)
+    assert :miss = Cache.get(false)
+  end
+
+  test "expired samples are replaced on the next call" do
+    Agent.update(Cache, fn _ -> %{true => {System.monotonic_time(:millisecond) - 3000, %{}}} end)
+    assert {:ok, json} = Tools.call("diagnose", %{"quick" => true})
+    assert %{"cache" => %{"hit" => false, "age_ms" => 0}} = Jason.decode!(json)
+    assert {:hit, _, _} = Cache.get(true)
   end
 end

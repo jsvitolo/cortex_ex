@@ -1,6 +1,10 @@
 defmodule CortexEx.DiagnoseChecksTest do
   use ExUnit.Case
 
+  setup do
+    CortexEx.Diagnostics.Cache.clear()
+  end
+
   alias CortexEx.Diagnostics
   alias CortexEx.Diagnostics.{Allocators, Calls, Ets, Supervisors}
   alias CortexEx.MCP.Tools

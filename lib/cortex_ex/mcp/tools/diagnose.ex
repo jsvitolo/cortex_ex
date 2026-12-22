@@ -1,6 +1,9 @@
 defmodule CortexEx.MCP.Tools.Diagnose do
   @moduledoc false
   alias CortexEx.Diagnostics
+  alias CortexEx.Diagnostics.{Cache, Conclusions}
+
+  @max_limit 50
 
   def tools do
     [
@@ -15,6 +18,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         Correlates findings with recent HTTP latency, errors, slow telemetry events,
         matching process logs and local Oban queue activity when available.
         Temporal overlap alone does not establish causation.
+        BEAM samples are reused for up to 3 seconds per mode. Application signals refresh on each call.
         By default compare two samples 250 ms apart. No tracing or message contents.
         """,
         inputSchema: %{
@@ -25,7 +29,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
             limit: %{
               type: "integer",
               minimum: 1,
-              maximum: 50,
+              maximum: @max_limit,
               default: 10,
               description: "Maximum findings to return."
             }
@@ -43,7 +47,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
     cond do
       Map.keys(args) -- ["quick", "limit"] != [] -> {:error, "Expected only quick and limit"}
       not is_boolean(quick) -> {:error, "quick must be a boolean"}
-      limit not in 1..50 -> {:error, "limit must be an integer from 1 to 50"}
+      limit not in 1..@max_limit -> {:error, "limit must be an integer from 1 to 50"}
       true -> run_exclusive(quick, limit)
     end
   end
@@ -59,9 +63,31 @@ defmodule CortexEx.MCP.Tools.Diagnose do
     end
   end
 
-  defp run(quick, limit) do
-    {:ok, Jason.encode!(Diagnostics.run(quick, limit))}
+  # The caller holds the per-node lock. Cache only the bounded BEAM report,
+  # never tracker data, and apply the requested limit before building conclusions.
+  @doc false
+  def run(quick, limit, collect \\ &Diagnostics.collect_report/2) do
+    case Cache.get(quick) do
+      {:hit, report, age} ->
+        encode(report, limit, true, age)
+
+      :miss ->
+        report = collect.(quick, @max_limit)
+        result = encode(report, limit, false, 0)
+        Cache.put(quick, report)
+        result
+    end
   rescue
     e -> {:error, "diagnose failed: #{Exception.message(e)}"}
+  end
+
+  defp encode(report, limit, hit, age) do
+    response =
+      report
+      |> Map.update!(:findings, &Enum.take(&1, limit))
+      |> Map.put(:cache, %{hit: hit, age_ms: age})
+      |> Conclusions.enrich()
+
+    {:ok, Jason.encode!(response)}
   end
 end
