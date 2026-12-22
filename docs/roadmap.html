@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap de diagnóstico · CortexEx</title>
+<style>
+:root{--ink:#20213a;--sub:#585e75;--line:#dedfec;--violet:#5340bc;--pale:#efedff;--paper:white;--bg:#f7f8fc;--green:#116754}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main,header,footer{width:min(1140px,92%);margin:auto}
+header,nav,.bar,.brand,.actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header,.bar{justify-content:space-between}
+header{padding:23px 0}
+.brand{font-size:20px;letter-spacing:-.06em;font-weight:800;gap:10px}
+a,button{color:var(--violet);text-underline-offset:4px}
+nav a{text-decoration:none;color:var(--sub);font-size:14px;font-weight:600}
+nav a:hover{text-decoration:underline}
+code,.mono,small,.num{font:500 13px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:#211e49;color:white;padding:clamp(25px,4vw,52px);border-radius:22px}
+.hero svg{position:absolute;right:0;bottom:0;width:46%;height:100%;z-index:-1}
+.hero p{color:#dbdbf7;max-width:555px;margin:12px 0 24px;font-size:17px}
+.hero a{background:#c7f7df;color:#163e38;padding:11px 17px;display:inline-block;border-radius:9px;font-weight:700;text-decoration:none;font-size:14px}
+small{color:var(--violet);letter-spacing:.07em;text-transform:uppercase}
+.hero small{color:#c2bafa}
+h1,h2,h3{line-height:1.16;letter-spacing:-.045em}
+h1{font-size:clamp(34px,5vw,58px);margin:16px 0}
+h2{font-size:28px;margin:0}
+h3{font-size:19px;margin:0 0 10px}
+section{margin-top:38px}
+.base{padding:19px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--sub)}
+.base b{color:var(--green)}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}
+label{font-size:13px;font-weight:650;min-width:0}
+input,select,button{font:inherit;background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:10px 13px;color:inherit}
+input,select{display:block;margin-top:6px;width:100%;height:44px;font-size:15px;font-weight:400}
+button{color:var(--violet);font-size:14px;cursor:pointer;font-weight:600;min-height:44px}
+.actions button{border:0;background:none;padding:0}
+:focus-visible{outline:3px solid #9481ff;outline-offset:3px}
+.bar,p,footer,.intro{color:var(--sub)}
+.bar,.intro{font-size:14px}
+.intro{margin:9px 0 19px;max-width:85ch}
+.bar{margin-top:7px}
+.group{margin-top:28px;scroll-margin:20px}
+details{background:var(--paper);border:1px solid var(--line);border-radius:13px;margin:10px 0;scroll-margin:15px;overflow:hidden}
+details[open]{border-color:#aaa0e8}
+summary{display:grid;grid-template-columns:40px 1fr 100px 24px;align-items:center;gap:17px;cursor:pointer;padding:19px 23px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover{background:var(--bg)}
+summary:after{content:'+';font-size:24px;color:var(--violet);text-align:center}
+details[open] summary:after{content:'−'}
+.num{background:var(--pale);color:var(--violet);text-align:center;line-height:39px;border-radius:10px;font-size:15px}
+.title{min-width:0}
+.title b{display:block;font-size:18px;letter-spacing:-.02em}
+.title code{color:var(--violet);display:block;margin-bottom:3px}
+.question{font-size:14px;color:var(--sub);display:block;margin-top:3px}
+.tag{justify-self:end;color:var(--sub);font-size:13px;font-weight:600}
+.tag:before{content:'●';margin-right:7px;color:#8073cb}
+[data-p="Alta"] .tag:before{color:#e67340}
+[data-p="Opcional"] .tag:before{color:#389e86}
+.body{border-top:1px solid var(--line);padding:20px 26px;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--violet);font-size:13px;font-weight:600}
+.meta a{margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:18px 0 0}
+.grid b{display:block;margin-bottom:5px}
+.grid p{margin:0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#242342;color:#d8fae9;border-radius:9px;padding:16px;font-size:13px;margin:8px 0 0}
+.example{margin-top:20px;font-size:13px;font-weight:600}
+.rules{padding:25px;background:var(--pale);border-radius:15px}
+.rules p{font-size:15px}
+footer{padding:30px 0;font-size:14px}
+[hidden]{display:none!important}
+@media(prefers-color-scheme:dark){:root{--bg:#151620;--paper:#202231;--ink:#f5f4fd;--sub:#c1c4db;--line:#40435b;--pale:#2c2a4a;--violet:#bcb3ff;--green:#8ee7bf;color-scheme:dark}}
+@media(max-width:950px){.hero svg{opacity:.17}.grid{grid-template-columns:1fr;gap:14px}}
+@media(max-width:700px){.filters{grid-template-columns:1fr 1fr;gap:8px}.filters label:first-child{grid-column:1/-1}.filters button{grid-column:1/-1;min-height:36px;padding:5px}summary{grid-template-columns:32px 1fr 18px;gap:7px 12px;padding:15px 12px}.num{line-height:32px}.tag{grid-area:2/2;justify-self:start}.body{padding:16px}.meta a{margin-left:0}.bar,nav{gap:10px}.title b{font-size:16px}.actions{gap:12px}.hero p{font-size:15px}.bar{margin-top:15px}.hero svg{width:80%}.rules{padding:16px}}
+@media print{body{background:white;color:black;font-size:10pt}main,header,footer{width:100%}nav,.hero svg,.actions,.filters,.hero a,.meta a,summary:after{display:none}.hero,.hero p,.hero small,pre{color:black;background:white;padding:0}.grid{display:block}.grid p{margin-bottom:8px}details{break-inside:avoid}h2{break-after:avoid}.body,summary{padding:10px}}
+</style>
+</head>
+<body id="inicio">
+<header>
+<div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#5842c2"/><path d="M6 17h5l3-9 4 16 3-10 2 3h4" stroke="white" fill="none" stroke-width="2" stroke-linejoin="round"/></svg>CortexEx</div>
+<nav aria-label="Índice"><a href="#plano">Plano principal</a><a href="#melhorias">Melhorias</a><a href="#integracoes">Integrações</a><a href="#criterios">Critérios</a></nav>
+</header>
+<main>
+<div class="hero">
+<svg viewBox="0 0 500 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<defs><pattern id="dots" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="1" fill="#7264bf"/></pattern><linearGradient id="fade"><stop stop-color="#211e49"/><stop offset="1" stop-color="#211e49" stop-opacity="0"/></linearGradient></defs>
+<rect width="500" height="300" fill="url(#dots)" opacity=".6"/>
+<path d="M0 140 Q110 210 174 149 T270 130 C325 180 325 -30 397 68 S480 195 530 85" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 146 Q110 214 174 155 T270 136 C325 186 325 -21 397 77 S480 198 530 92" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 152 Q110 218 174 161 T270 142 C325 192 325 -12 397 86 S480 201 530 99" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 158 Q110 222 174 167 T270 148 C325 198 325 -3 397 95 S480 204 530 106" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 164 Q110 226 174 173 T270 154 C325 204 325 6 397 104 S480 207 530 113" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 170 Q110 230 174 179 T270 160 C325 210 325 15 397 113 S480 210 530 120" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 176 Q110 234 174 185 T270 166 C325 216 325 24 397 122 S480 213 530 127" fill="none" stroke="#a1ffdb" stroke-width="3" opacity="1"/>
+<path d="M0 182 Q110 238 174 191 T270 172 C325 222 325 33 397 131 S480 216 530 134" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 188 Q110 242 174 197 T270 178 C325 228 325 42 397 140 S480 219 530 141" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 194 Q110 246 174 203 T270 184 C325 234 325 51 397 149 S480 222 530 148" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 200 Q110 250 174 209 T270 190 C325 240 325 60 397 158 S480 225 530 155" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 206 Q110 254 174 215 T270 196 C325 246 325 69 397 167 S480 228 530 162" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 212 Q110 258 174 221 T270 202 C325 252 325 78 397 176 S480 231 530 169" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 218 Q110 262 174 227 T270 208 C325 258 325 87 397 185 S480 234 530 176" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<path d="M0 224 Q110 266 174 233 T270 214 C325 264 325 96 397 194 S480 237 530 183" fill="none" stroke="#9384fc" stroke-width="1.3" opacity="0.65"/>
+<rect width="210" height="300" fill="url(#fade)"/><circle cx="397" cy="122" r="6" fill="#a1ffdb" stroke="#211e49" stroke-width="2"/></svg>
+<small>Plano técnico &nbsp; / &nbsp; 22 dez 2026</small>
+<h1>Roadmap de diagnóstico</h1>
+<p>10 entregas principais, 15 melhorias e 9 integrações opcionais para investigar lentidão, consumo de recursos e falhas em aplicações Elixir.</p>
+<a href="#call_latency">Próxima proposta &nbsp; · &nbsp; Latência de GenServers →</a>
+</div>
+<div class="base"><b>✓ Disponível na main</b> &nbsp; <code>7244d7f</code> &nbsp; Diagnóstico local, Flight Recorder com histórico de pools, Postgrex via Ecto, tracing isolado e perfil por PID. <a href="diagnose.html">Guia do diagnose</a></div>
+<section aria-label="Consultar propostas">
+<div class="filters">
+<label>Buscar no roadmap<input type="search" id="q" placeholder="Ex. memória, Phoenix, GC…" autocomplete="off"></label>
+<label>Grupo<select id="group"><option value="">Todos os grupos</option><option value="plano">Plano principal</option><option value="melhorias">Melhorias</option><option value="integracoes">Integrações</option></select></label>
+<label>Prioridade<select id="priority"><option value="">Todas</option><option>Alta</option><option>Média</option><option>Opcional</option></select></label>
+<button id="reset">Limpar filtros</button>
+</div>
+<div class="bar"><span id="total" role="status">34 propostas</span><div class="actions"><button id="expand">Expandir todas</button><button id="print">Imprimir / PDF</button></div></div>
+</section>
+<section class="group" id="plano">
+<h2>Plano principal</h2><p class="intro">A ordem sugere uma sequência de entrega, sem datas ou responsáveis definidos. A prioridade indica o impacto esperado. Os nomes e parâmetros são propostas para discussão.</p>
+<details id="call_latency" data-p="Alta">
+<summary><span class="num">01</span><span class="title"><code>call_latency</code><b>Latência de GenServers</b><span class="question">Quanto tempo uma chamada passa na fila antes de o GenServer começar a trabalhar?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · intrusive</span><a href="#call_latency">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Medir a espera e o processamento separadamente. Agrupar por operação com contagem, p50, p95, máximo e chamadas incompletas. Mostrar concorrência e ocupação na janela.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar a sessão isolada do OTP 27+, a exclusão por nó e o limite de eventos. Correlacionar envio, recebimento e resposta por referência. Separar respostas adiadas e descartar o conteúdo das mensagens.</p></div>
+<div><b>Como validar</b><p>Comparar dois cenários controlados, um callback lento e uma fila atrás dele. Um timeout ou uma resposta assíncrona não pode virar uma duração inventada. Encerrar a sessão se o alvo morrer.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"call_latency","arguments":{"pid":"#PID&lt;0.123.0&gt;","duration_ms":1000,"reason":"INC-42"}}</code></pre>
+</div>
+</details>
+<details id="hot_spots" data-p="Alta">
+<summary><span class="num">02</span><span class="title"><code>hot_spots</code><b>Funções que mais ocupam a BEAM</b><span class="question">Quais funções investigar quando o uso de CPU sobe e ainda não temos um PID?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#hot_spots">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Selecionar processos pela variação de reduções e amostrar pilhas. Classificar tempo próprio e inclusivo estimados, separar GC e espera e destacar o primeiro frame da aplicação. Registrar tendências agregadas no Flight Recorder.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar profile, top_reductions e os limites de RuntimeInspection. Limitar PIDs, profundidade e janela. Expor cobertura e amostras perdidas.</p></div>
+<div><b>Como validar</b><p>Um processo em cálculo aparece à frente de um processo em espera. Validar recursão e saída de PIDs. Identificar estimativas sem convertê-las em percentuais exatos de CPU.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"hot_spots","arguments":{"duration_ms":1500,"limit":10,"reason":"INC-43"}}</code></pre>
+</div>
+</details>
+<details id="binary_leak" data-p="Alta">
+<summary><span class="num">03</span><span class="title"><code>binary_leak</code><b>Retenção de memória e binários</b><span class="question">Quais processos mantêm memória alocada depois que a carga diminui?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read + intrusive</span><a href="#binary_leak">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Cruzar memory_breakdown, heap_growth, gc_pressure e native_memory com referências a binários, tamanho das tabelas ETS e histórico. Sinalizar candidatos a retenção e sugerir quando avaliar binary.copy.</p></div>
+<div><b>Dependências e cuidados</b><p>Começar pela coleta passiva. Distinguir memória compartilhada de memória exclusiva e registrar a origem do RSS. Reservar GC forçado para um PID autorizado com motivo explícito.</p></div>
+<div><b>Como validar</b><p>Comparar um sub-binário retido com uma cópia independente. Evitar somar o mesmo binário várias vezes. Uma divergência de RSS isolada não comprova vazamento.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"binary_leak","arguments":{"pid":"#PID&lt;0.123.0&gt;","force_gc":false}}</code></pre>
+</div>
+</details>
+<details id="vm_config" data-p="Alta">
+<summary><span class="num">04</span><span class="title"><code>vm_config</code><b>Contêineres e configuração da VM</b><span class="question">O contêiner está limitando a aplicação mesmo quando a BEAM parece saudável?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#vm_config">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar schedulers e quota de CPU, medir a variação de throttling e exibir uso de memória frente ao limite. Incluir busy-waiting, limites da VM e risco de OOM no diagnose e no histórico.</p></div>
+<div><b>Dependências e cuidados</b><p>Ler cgroups v1 e v2 no Linux com limites de leitura. Distinguir quota ilimitada, dados indisponíveis e contadores reiniciados.</p></div>
+<div><b>Como validar</b><p>Testar com quota de uma CPU e múltiplos schedulers, com memória ilimitada e fora do Linux. Não emitir alerta de pressão sem evidência.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"vm_config","arguments":{}}</code></pre>
+</div>
+</details>
+<details id="telemetry_handlers" data-p="Alta">
+<summary><span class="num">05</span><span class="title"><code>telemetry_handlers</code><b>Custo dos handlers de Telemetry</b><span class="question">Um handler está atrasando o processo que emite o evento?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + intrusive</span><a href="#telemetry_handlers">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Inventariar funções e eventos, detectar acúmulo, possíveis duplicatas e funções ausentes. Medir atividade por amostragem e observar remoções por exceção durante a janela.</p></div>
+<div><b>Dependências e cuidados</b><p>Usar Telemetry quando carregada. Proteger dados de configuração. Exigir acesso intrusivo para instrumentação temporária e removê-la ao terminar.</p></div>
+<div><b>Como validar</b><p>Simular dois registros da mesma função, um handler lento e outro que falha. Distinguir funções compartilhadas por eventos diferentes. Conferir a lista ao encerrar.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"telemetry_handlers","arguments":{"event":["phoenix","endpoint","stop"]}}</code></pre>
+</div>
+</details>
+<details id="bandit" data-p="Alta">
+<summary><span class="num">06</span><span class="title"><code>bandit</code><b>Saturação HTTP e saúde do Phoenix</b><span class="question">Por que clientes não conseguem se conectar enquanto as rotas parecem rápidas?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read + intrusive</span><a href="#bandit">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar capacidade e conexões do Bandit e Thousand Island. Separar conexões ociosas, ocupadas e acceptors bloqueados. Relacionar recusas com rotas lentas, canais e endpoints. Verificar rotas encobertas pela ordem do router.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar versão e suporte do servidor. Correlacionar eventos de conexão com requests existentes. Usar instrumentação adicional apenas com autorização.</p></div>
+<div><b>Como validar</b><p>Atingir um limite pequeno em ambiente de teste, reproduzir recusas e distinguir uma rota lenta de falta de conexões. Sem Bandit, manter disponível a parte Phoenix.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"bandit","arguments":{"window_ms":1000}}</code></pre>
+</div>
+</details>
+<details id="cluster" data-p="Alta">
+<summary><span class="num">07</span><span class="title"><code>cluster</code><b>Diagnóstico distribuído</b><span class="question">Qual nó está se comportando de forma diferente dos demais?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read</span><a href="#cluster">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Executar diagnose e snapshots em paralelo com concorrência limitada. Comparar memória, filas, carga, versões, tráfego de distribuição e histórico por nó. Sinalizar conectividade assimétrica.</p></div>
+<div><b>Dependências e cuidados</b><p>Consultar apenas nós conectados e autorizados. Verificar permissões no destino, limitar o tempo por nó e informar versões incompatíveis e defasagem das amostras.</p></div>
+<div><b>Como validar</b><p>Usar três nós, um sobrecarregado e outro indisponível. Entregar resultado parcial no prazo. Distinguir falta de resposta de uma partição confirmada.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"cluster","arguments":{"action":"compare"}}</code></pre>
+</div>
+</details>
+<details id="crash_dump" data-p="Média">
+<summary><span class="num">08</span><span class="title"><code>crash_dump</code><b>Análise pós-falha</b><span class="question">O que causou a queda quando o nó já não responde?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read_data</span><a href="#crash_dump">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Analisar erl_crash.dump offline, resumir causa declarada, pilhas, processos, filas, ETS, memória e portas. Marcar trechos ausentes e separar evidências de hipóteses.</p></div>
+<div><b>Dependências e cuidados</b><p>Criar leitor incremental com limite de bytes e tempo em um processo separado. Usar identificadores de arquivos autorizados. Omitir mensagens, credenciais e conteúdo de heap.</p></div>
+<div><b>Como validar</b><p>Analisar dumps de falta de memória e arquivos truncados sem iniciar o nó original. Conferir que valores sensíveis não chegam à saída nem à auditoria.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"crash_dump","arguments":{"dump_id":"incidente-42"}}</code></pre>
+</div>
+</details>
+<details id="socket_tuning" data-p="Média">
+<summary><span class="num">09</span><span class="title"><code>socket_tuning</code><b>Rede, sockets e portas</b><span class="question">A lentidão vem da rede, de um consumidor lento ou de uma fila de envio?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read + intrusive</span><a href="#socket_tuning">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Agrupar TCP e UDP por proprietário. Mostrar opções, tráfego e filas. Investigar Nagle, modo ativo, buffers e bloqueio de escrita. Incluir port_info para sockets e programas externos e trace_port para abertura, fechamento e volume.</p></div>
+<div><b>Dependências e cuidados</b><p>Suportar os backends disponíveis de sockets. Mascarar endereços. Limitar a captura de eventos de portas sem armazenar payload. Usar sessão isolada para tracing.</p></div>
+<div><b>Como validar</b><p>Comparar conexão ociosa e cliente lento. Fechar uma porta no meio da coleta e verificar resultado parcial. Não sugerir mudança de configuração sem métricas que a sustentem.</p></div>
+</div>
+<div class="example">Exemplo de parâmetros MCP propostos</div><pre><code>{"name":"socket_tuning","arguments":{"window_ms":1000}}</code></pre>
+</div>
+</details>
+<details id="break_glass" data-p="Média">
+<summary><span class="num">10</span><span class="title"><code>break_glass</code><b>Acesso temporário de emergência</b><span class="question">Como liberar uma investigação durante um incidente sem deixar acesso permanente?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · admin</span><a href="#break_glass">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Conceder ao usuário identificado uma permissão específica, com motivo, incidente, aprovador e expiração. Permitir revogação imediata e consultar a linha do tempo das ações.</p></div>
+<div><b>Dependências e cuidados</b><p>Integrar à autorização, painel administrativo, armazenamento e auditoria. Validar prazo no servidor em cada chamada e invalidar cache entre nós. Definir política de duração máxima antes da entrega.</p></div>
+<div><b>Como validar</b><p>Testar expiração com cache ativo, revogação, reinício, indisponibilidade do armazenamento e tentativas de autoaprovação. Preservar permissões permanentes anteriores.</p></div>
+</div>
+<div class="example">Exemplo de concessão proposta</div><pre><code>{"permission":"intrusive","ttl_minutes":15,"reason":"INC-42"}</code></pre>
+</div>
+</details>
+</section>
+<section class="group" id="melhorias">
+<h2>Melhorias complementares</h2><p class="intro">Estas melhorias podem entrar junto da entrega relacionada. Por exemplo, o perfil detalhado complementa hot_spots e a análise de ETS ajuda a investigar retenção de memória.</p>
+<details id="scheduler_time" data-p="Alta">
+<summary><span class="num">M01</span><span class="title"><code>scheduler_time · long_schedules</code><b>Tempo dos schedulers</b><span class="question">Onde os schedulers gastam tempo?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#scheduler_time">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Separar execução Erlang, GC, portas, polling de I/O e espera ativa. Registrar execuções longas e investigar bloqueios por NIFs.</p></div>
+<div><b>Dependências e cuidados</b><p>Usar microstate accounting em janela curta e preservar monitores e configurações anteriores.</p></div>
+<div><b>Como validar</b><p>Comparar cargas de cálculo e GC. Ao cancelar, restaurar o estado anterior sem afetar outra coleta.</p></div>
+</div>
+
+</div>
+</details>
+<details id="profile" data-p="Alta">
+<summary><span class="num">M02</span><span class="title"><code>profile</code><b>Perfil detalhado por função</b><span class="question">Quanto custa uma função específica?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#profile">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Adicionar escopo por módulo, função ou PID ao perfil atual, com contagens, árvore de chamadas, tempo próprio e alocações quando disponíveis.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar capacidades de tracing por versão do OTP. Evitar duplicar custos em chamadas aninhadas.</p></div>
+<div><b>Como validar</b><p>Medir funções com chamadas conhecidas e conferir que métricas sem suporte aparecem como indisponíveis.</p></div>
+</div>
+
+</div>
+</details>
+<details id="trace_calls" data-p="Alta">
+<summary><span class="num">M03</span><span class="title"><code>trace_calls · message_queues</code><b>Exceções e remetentes de mensagens</b><span class="question">Quem enche a mailbox e onde surgem exceções?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · intrusive</span><a href="#trace_calls">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Adicionar filtro por exceções e ranking de remetentes por volume. Interromper tracing diante de uma taxa excessiva e indicar o motivo.</p></div>
+<div><b>Dependências e cuidados</b><p>Usar sessões isoladas e filtrar no ponto de captura. Restringir coleta à janela e ao alvo permitidos.</p></div>
+<div><b>Como validar</b><p>Gerar uma rajada com dois remetentes e conferir interrupção, ausência de argumentos e preservação de outras sessões.</p></div>
+</div>
+
+</div>
+</details>
+<details id="run_check" data-p="Média">
+<summary><span class="num">M04</span><span class="title"><code>run_check</code><b>Verificações independentes</b><span class="question">Como repetir só uma verificação do diagnose?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + intrusive</span><a href="#run_check">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Permitir selecionar por nome as verificações de filas, chamadas, supervisores, ETS, memória, processos, átomos, portas, logs, distribuição e schedulers.</p></div>
+<div><b>Dependências e cuidados</b><p>Compartilhar coletores e limites com diagnose. Manter catálogo explícito de permissões por verificação.</p></div>
+<div><b>Como validar</b><p>Conferir paridade de resultados para a mesma amostra e recusar nomes desconhecidos ou proibidos.</p></div>
+</div>
+
+</div>
+</details>
+<details id="ets_table" data-p="Média">
+<summary><span class="num">M05</span><span class="title"><code>ets_table · ets_analysis</code><b>Distribuição de registros ETS</b><span class="question">Quais registros explicam o tamanho da tabela?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + read_data</span><a href="#ets_table">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Estimar tamanhos médio e máximo e frequência de chaves em bags. Mostrar dono, herdeiro, proteção e cobertura da amostra.</p></div>
+<div><b>Dependências e cuidados</b><p>Limitar linhas, tempo e memória. Restringir acesso a valores e chaves pela permissão de dados.</p></div>
+<div><b>Como validar</b><p>Validar com tabela grande, tabela privada e tabela removida durante a leitura.</p></div>
+</div>
+
+</div>
+</details>
+<details id="telemetry_metrics" data-p="Alta">
+<summary><span class="num">M06</span><span class="title"><code>telemetry_metrics</code><b>Percentis por operação</b><span class="question">Qual operação piorou na cauda da distribuição?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read_data</span><a href="#telemetry_metrics">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Agregar p50, p95, p99, máximo, erros e volume por rota, query normalizada, job e chamada HTTP.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar eventos do tracker. Normalizar unidades e limitar cardinalidade e retenção.</p></div>
+<div><b>Como validar</b><p>Comparar com amostra de distribuição conhecida. Informar janelas vazias e amostras pequenas.</p></div>
+</div>
+
+</div>
+</details>
+<details id="supervisor_restarts" data-p="Alta">
+<summary><span class="num">M07</span><span class="title"><code>supervisor_restarts · recent_errors</code><b>Causa de reinicializações</b><span class="question">Qual filho cai primeiro em um ciclo de falhas?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + read_data</span><a href="#supervisor_restarts">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Associar histórico de reinícios a exceções, pilhas e logs agrupados. Indicar proximidade do limite de reinícios e localizar arquivos de log disponíveis.</p></div>
+<div><b>Dependências e cuidados</b><p>Correlacionar PID, supervisor e horários. Restringir detalhes sensíveis e diferenciar evidência direta de coincidência.</p></div>
+<div><b>Como validar</b><p>Reproduzir falhas simultâneas em dois supervisores e garantir que a causa de um filho não seja atribuída ao outro.</p></div>
+</div>
+
+</div>
+</details>
+<details id="postgrex" data-p="Média">
+<summary><span class="num">M08</span><span class="title"><code>postgrex</code><b>Conexões fora do Ecto</b><span class="question">Quem ocupa conexões Postgrex independentes?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read + read_data</span><a href="#postgrex">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Ampliar descoberta para conexões avulsas e pools DBConnection. Relacionar reconexões, espera, transações e locks quando houver identificação confiável.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar coletores de pools e histórico. Exigir autorização para consultar o servidor e preservar o modo local.</p></div>
+<div><b>Como validar</b><p>Executar com Ecto e Postgrex independente no mesmo nó, sem duplicar conexões nem revelar SQL sensível.</p></div>
+</div>
+
+</div>
+</details>
+<details id="liveview_diagnose" data-p="Alta">
+<summary><span class="num">M09</span><span class="title"><code>liveview_diagnose</code><b>Memória e callbacks de LiveView</b><span class="question">Qual view acumula dados após várias atualizações?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read + read_data</span><a href="#liveview_diagnose">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Agrupar PIDs por view, acompanhar crescimento, estimar peso de assigns e localizar callbacks lentos.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar live_views e live_view_assigns. Exigir acesso a dados para inspecionar estado e retornar apenas tamanhos por padrão.</p></div>
+<div><b>Como validar</b><p>Simular uma lista crescente e uma estável. Mostrar a diferença sem expor valores de clientes.</p></div>
+</div>
+
+</div>
+</details>
+<details id="oban_diagnose" data-p="Média">
+<summary><span class="num">M10</span><span class="title"><code>oban_diagnose</code><b>Saúde das filas Oban</b><span class="question">Por que os jobs deixam de avançar?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#oban_diagnose">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar idade do job mais antigo, ocupação, retries e duração por worker. Identificar filas pausadas e falta de progresso.</p></div>
+<div><b>Dependências e cuidados</b><p>Correlacionar oban_queues com eventos e histórico. Separar instâncias e limitar consultas.</p></div>
+<div><b>Como validar</b><p>Distinguir uma fila pausada de uma fila saturada e omitir argumentos dos jobs.</p></div>
+</div>
+
+</div>
+</details>
+<details id="ecto_diagnose" data-p="Alta">
+<summary><span class="num">M11</span><span class="title"><code>ecto_diagnose</code><b>Consultas repetidas e N+1</b><span class="question">Uma requisição dispara consultas demais?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read_data</span><a href="#ecto_diagnose">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Agrupar consultas por assinatura e requisição, detectar padrões N+1 e cruzar execução com espera pelo pool.</p></div>
+<div><b>Dependências e cuidados</b><p>Normalizar SQL e correlacionar identificadores sem armazenar parâmetros. Indicar ausência de vínculo entre eventos.</p></div>
+<div><b>Como validar</b><p>Comparar carregamento em laço e preload. Não agrupar chamadas de requests diferentes como N+1.</p></div>
+</div>
+
+</div>
+</details>
+<details id="pubsub_diagnose" data-p="Média">
+<summary><span class="num">M12</span><span class="title"><code>pubsub_diagnose</code><b>Distribuição de broadcasts</b><span class="question">Quais tópicos concentram assinantes e filas?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#pubsub_diagnose">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Estimar volume de broadcasts e destinatários, identificar assinantes lentos e correlacionar crescimento de mailboxes.</p></div>
+<div><b>Dependências e cuidados</b><p>Reusar pubsub_topology. Anonimizar tópicos e limitar cardinalidade. Usar somente métricas disponíveis.</p></div>
+<div><b>Como validar</b><p>Comparar assinante lento com tópico popular saudável, sem capturar mensagens.</p></div>
+</div>
+
+</div>
+</details>
+<details id="stale_code" data-p="Média">
+<summary><span class="num">M13</span><span class="title"><code>stale_code · native_code</code><b>Código carregado e bibliotecas nativas</b><span class="question">O processo ainda executa a versão antiga?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#stale_code">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar o módulo carregado ao BEAM disponível, localizar processos em código antigo e listar módulos nativos relevantes.</p></div>
+<div><b>Dependências e cuidados</b><p>Ler apenas metadados autorizados e tratar releases sem arquivos locais. Não purgar módulos.</p></div>
+<div><b>Como validar</b><p>Após recarga controlada em teste, detectar código anterior e distinguir arquivo ausente de divergência.</p></div>
+</div>
+
+</div>
+</details>
+<details id="module_code" data-p="Média">
+<summary><span class="num">M14</span><span class="title"><code>module_code</code><b>Origem de código compilado</b><span class="question">Qual macro gerou a função que aparece na pilha?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read_data</span><a href="#module_code">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Relacionar módulo, função, arquivo e linha a metadados de expansão e código compilado disponível.</p></div>
+<div><b>Dependências e cuidados</b><p>Restringir módulos e tamanho da resposta. Depender das informações de depuração presentes no BEAM.</p></div>
+<div><b>Como validar</b><p>Validar uma função escrita à mão, outra gerada e um release sem debug info.</p></div>
+</div>
+
+</div>
+</details>
+<details id="benchmark" data-p="Média">
+<summary><span class="num">M15</span><span class="title"><code>benchmark</code><b>Comparação de funções</b><span class="question">Uma mudança reduziu custo sem alterar o resultado?</span></span><span class="tag">Média</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · write + intrusive</span><a href="#benchmark">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar latência, vazão, reduções e equivalência de resultados com aquecimento e repetições controladas.</p></div>
+<div><b>Dependências e cuidados</b><p>Restringir a funções pré-aprovadas em ambiente de teste, com tempo máximo e isolamento de efeitos.</p></div>
+<div><b>Como validar</b><p>Comparar funções equivalentes e divergentes e interromper uma execução acima do orçamento.</p></div>
+</div>
+
+</div>
+</details>
+</section>
+<section class="group" id="integracoes">
+<h2>Integrações opcionais</h2><p class="intro">Selecionar conforme a stack da aplicação. Primeiro validar demanda e versões suportadas. A complexidade depende de cada adaptador.</p>
+<details id="mnesia" data-p="Opcional">
+<summary><span class="num">I01</span><span class="title"><code>mnesia</code><b>Mnesia</b><span class="question">Quais transações esperam por locks?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#mnesia">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Medir conflitos, abortos, cópias de tabelas e disponibilidade dos nós.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Simular contenção em um registro e apontar o bloqueador sem mostrar a chave.</p></div>
+</div>
+
+</div>
+</details>
+<details id="rabbitmq" data-p="Opcional">
+<summary><span class="num">I02</span><span class="title"><code>rabbitmq</code><b>RabbitMQ</b><span class="question">Por que os produtores estão bloqueados?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#rabbitmq">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Cruzar alarmes de disco e memória com filas, consumidores, prefetch e mensagens sem confirmação.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Distinguir falta de consumidor de alarme de recursos.</p></div>
+</div>
+
+</div>
+</details>
+<details id="cowboy" data-p="Opcional">
+<summary><span class="num">I03</span><span class="title"><code>cowboy · ranch</code><b>Cowboy e Ranch</b><span class="question">Qual listener ficou sem capacidade?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#cowboy">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar limites por supervisor, acceptors, conexões ociosas e requisições em voo.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Saturar um listener e manter outro saudável.</p></div>
+</div>
+
+</div>
+</details>
+<details id="emqx" data-p="Opcional">
+<summary><span class="num">I04</span><span class="title"><code>emqx</code><b>EMQX</b><span class="question">O broker MQTT tem consumidores lentos?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#emqx">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Investigar filas, descartes, conflitos de sessão e alarmes de sobrecarga.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Reproduzir duas sessões concorrentes sem revelar identificadores de cliente.</p></div>
+</div>
+
+</div>
+</details>
+<details id="hologram" data-p="Opcional">
+<summary><span class="num">I05</span><span class="title"><code>hologram</code><b>Hologram</b><span class="question">Quais fluxos de eventos ficam para trás?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#hologram">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Relacionar filas de SSE, memória por aba, canais e comandos pendentes.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Simular cliente lento e localizar a fila em crescimento.</p></div>
+</div>
+
+</div>
+</details>
+<details id="ejabberd" data-p="Opcional">
+<summary><span class="num">I06</span><span class="title"><code>ejabberd</code><b>ejabberd</b><span class="question">O envio XMPP acumula mensagens?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#ejabberd">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Medir filas de saída, armazenamento offline e pressão de conexões.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Identificar consumidor lento com usuários anonimizados.</p></div>
+</div>
+
+</div>
+</details>
+<details id="riak_core" data-p="Opcional">
+<summary><span class="num">I07</span><span class="title"><code>riak_core · riak_dt</code><b>Riak</b><span class="question">Como estão distribuídos os dados?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#riak_core">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Examinar anel, transferências de partição, vnodes sobrecarregados e crescimento de metadados CRDT.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Detectar nó indisponível e partição quente em um cluster de teste.</p></div>
+</div>
+
+</div>
+</details>
+<details id="yaws" data-p="Opcional">
+<summary><span class="num">I08</span><span class="title"><code>yaws</code><b>Yaws</b><span class="question">Quais hosts esgotam as conexões?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#yaws">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Comparar capacidade, sessões e handlers ocupados por servidor virtual.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Separar um host saturado de outro ocioso.</p></div>
+</div>
+
+</div>
+</details>
+<details id="shackle" data-p="Opcional">
+<summary><span class="num">I09</span><span class="title"><code>shackle</code><b>Shackle</b><span class="question">O pool está atrasando as respostas?</span></span><span class="tag">Opcional</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#shackle">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Medir backlog, requisições em voo, reconexões, recusas e timeouts.</p></div>
+<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
+<div><b>Como validar</b><p>Simular indisponibilidade do backend e verificar contadores de repetição.</p></div>
+</div>
+
+</div>
+</details>
+</section>
+<section class="rules" id="criterios">
+<h2>Critérios comuns de entrega</h2>
+<div class="grid">
+<div><b>Acesso e privacidade</b><p>Usar read para metadados e read_data para dados da aplicação. Exigir write para alterações e intrusive com motivo e auditoria para instrumentação ativa. Quando houver dois níveis, aplicar cada um à operação correspondente. Validar a permissão no servidor e testar a revogação.</p></div>
+<div><b>Impacto em produção</b><p>Definir limites de tempo, volume e concorrência. Medir o custo sob carga, liberar recursos ao cancelar e sinalizar resultados parciais. Manter o diagnose comum passivo e os dados intrusivos fora do cache compartilhado.</p></div>
+<div><b>Teste e documentação</b><p>Reproduzir um caso saudável e outro com falha. Testar ausência de dependências opcionais, registrar versões compatíveis e executar a suíte. Publicar exemplos, limites e instruções de migração quando houver mudança de esquema.</p></div>
+</div>
+</section>
+<footer>Base de comparação &nbsp; <a href="https://github.com/ayarodionov/otp_debug_mcp/tree/30ad97c38e3be7e79f3191b36adcfcb8f2dc5571#tools">otp_debug_mcp</a> · <a href="melhorias-diagnose.md">Propostas do diagnose</a> · <a href="proposta-acesso-producao.html">Acesso em produção</a> · <a href="#inicio">Voltar ao início ↑</a></footer>
+</main>
+<script>
+const byId = id => document.getElementById(id)
+const rows = [...document.querySelectorAll('details')]
+const groups = [...document.querySelectorAll('.group')]
+const inputs = ['q','group','priority'].map(byId)
+const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+const index = rows.map(row => normalize(row.textContent))
+const visible = () => rows.filter(row => !row.hidden)
+function label() {
+  const shown = visible()
+  byId('expand').disabled = !shown.length
+  byId('expand').textContent = shown.length && shown.every(row => row.open) ? 'Recolher todas' : 'Expandir todas'
+}
+function filter() {
+  const [q,g,p] = inputs.map(el => el.value)
+  const words = normalize(q).trim().split(/\s+/)
+  rows.forEach((row,i) => {
+    row.hidden = Boolean((g && row.parentElement.id !== g) || (p && row.dataset.p !== p) || !words.every(word => index[i].includes(word)))
+  })
+  groups.forEach(group => group.hidden = !group.querySelector('details:not([hidden])'))
+  const n = visible().length
+  byId('total').textContent = n ? n+' de '+rows.length+' propostas' : 'Nenhum resultado. Tente outro termo ou limpe os filtros.'
+  label()
+}
+function clearFilters() {
+  inputs.forEach(el => el.value = '')
+  filter()
+}
+inputs.forEach(el => el.addEventListener('input',filter))
+byId('reset').onclick = clearFilters
+rows.forEach(row => row.addEventListener('toggle',label))
+byId('expand').onclick = () => {
+  const open = !visible().every(row => row.open)
+  visible().forEach(row => row.open = open)
+  label()
+}
+function reveal() {
+  const target = byId(location.hash.slice(1))
+  if (!target) return
+  if (target.hidden) clearFilters()
+  if (target.matches('details')) target.open = true
+  target.scrollIntoView()
+}
+window.addEventListener('hashchange',reveal)
+document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener('click',() => {
+  if (a.hash === location.hash) reveal()
+}))
+let collapsed = []
+window.addEventListener('beforeprint',() => {
+  collapsed = visible().filter(row => !row.open)
+  collapsed.forEach(row => row.open = true)
+})
+window.addEventListener('afterprint',() => collapsed.forEach(row => row.open = false))
+byId('print').onclick = () => window.print()
+filter()
+reveal()
+</script>
+</body>
+</html>

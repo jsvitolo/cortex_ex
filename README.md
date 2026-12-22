@@ -2,6 +2,8 @@
 
 Runtime intelligence for [Cortex](https://github.com/jsvitolo/cortex) -- Elixir MCP tools for code analysis, debugging, and observability.
 
+See the [diagnostics roadmap in Portuguese](docs/roadmap.html) for proposed features, priorities and acceptance criteria.
+
 ## Installation
 
 Add `cortex_ex` to your `mix.exs`:
