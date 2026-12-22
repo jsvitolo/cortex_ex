@@ -3,6 +3,7 @@ defmodule CortexEx.Recorder do
   use GenServer
 
   alias CortexEx.Diagnostics
+  alias CortexEx.Recorder.Trends
 
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -28,8 +29,10 @@ defmodule CortexEx.Recorder do
     interval = Keyword.get(config, :interval_ms, 10_000)
     minutes = Keyword.get(config, :retention_minutes, 60)
     top = Keyword.get(config, :top_processes, 20)
+    tables = Keyword.get(config, :top_tables, 10)
 
-    unless is_boolean(enabled) and interval in 1_000..60_000 and minutes in 1..1440 and
+    unless tables in 1..50 and is_boolean(enabled) and interval in 1_000..60_000 and
+             minutes in 1..1440 and
              top in 1..50 do
       raise ArgumentError, "invalid flight_recorder configuration"
     end
@@ -39,6 +42,9 @@ defmodule CortexEx.Recorder do
       interval: interval,
       retention: minutes * 60_000,
       top: top,
+      tables: tables,
+      previous: %{},
+      consecutive: 0,
       capacity: min(3600, div(minutes * 60_000, interval) + 1),
       timer: nil,
       waiters: %{},
@@ -127,7 +133,7 @@ defmodule CortexEx.Recorder do
       GenServer.reply(from, %{status: :stopped})
     end
 
-    request(:status, %{state | timer: nil, waiters: %{}})
+    request(:status, %{state | timer: nil, waiters: %{}, previous: %{}, consecutive: 0})
   end
 
   defp request(:status, state) do
@@ -152,7 +158,8 @@ defmodule CortexEx.Recorder do
   defp request({:history, limit}, state) do
     samples = recent(state, :ets.last(state.table), limit, [])
     trend = if length(samples) > 1, do: diff(hd(samples), List.last(samples))
-    {%{running: state.timer != nil, samples: samples, trend: trend}, state}
+    summaries = Enum.map(samples, &Map.drop(&1, [:top_processes]))
+    {%{running: state.timer != nil, samples: summaries, trend: trend}, state}
   end
 
   defp request({:snapshot, id, from}, state) do
@@ -175,7 +182,7 @@ defmodule CortexEx.Recorder do
   defp recent(_, _, 0, acc), do: acc
 
   defp recent(state, id, n, acc) do
-    sample = Map.drop(lookup(state, id), [:top_processes])
+    sample = lookup(state, id)
     recent(state, :ets.prev(state.table, id), n - 1, [sample | acc])
   end
 
@@ -210,12 +217,33 @@ defmodule CortexEx.Recorder do
           into: %{},
           do: {key, value - old}
 
-    %{from_id: first.id, to_id: last.id, from: first.at, to: last.at, delta: delta}
+    %{
+      from_id: first.id,
+      to_id: last.id,
+      from: first.at,
+      to: last.at,
+      delta: delta,
+      ets_deltas: Trends.table_deltas(first, last),
+      trends: last.trends
+    }
   end
 
   defp capture(state) do
     start = System.monotonic_time(:millisecond)
-    sample = collect(state.top)
+    prune(state)
+    recent = recent(state, :ets.last(state.table), state.consecutive, [])
+    previous = if recent == [], do: %{}, else: state.previous
+    {sample, counters} = collect(state, previous)
+    trends = Trends.detect(recent ++ [sample])
+    alerts = Enum.uniq(sample.alerts ++ Enum.map(trends, & &1.type))
+    sample = Map.merge(sample, %{trends: trends, alerts: alerts})
+
+    state = %{
+      state
+      | previous: counters,
+        consecutive: min(length(recent) + 1, Trends.window() - 1)
+    }
+
     :ets.insert(state.table, {sample.id, start, sample})
     prune(state)
 
@@ -244,20 +272,57 @@ defmodule CortexEx.Recorder do
     %{state | waiters: waiting, cost_ms: cost, next_interval: max(state.interval, cost * 100)}
   end
 
-  defp collect(top) do
+  defp collect(state, previous) do
     vm = Diagnostics.vm_metrics(Map.new(:erlang.memory()))
     pids = Process.list() |> List.delete(self()) |> Diagnostics.sample_processes()
 
-    queues =
+    counters =
       for pid <- pids,
-          info = Process.info(pid, [:message_queue_len, :memory]),
-          do: {info[:message_queue_len], info[:memory], pid}
-
-    busiest = queues |> Enum.sort(:desc) |> Enum.take(top)
+          info = Process.info(pid, [:message_queue_len, :memory, :reductions]),
+          into: %{} do
+        {pid,
+         %{
+           queue: info[:message_queue_len],
+           memory: info[:memory],
+           reductions: info[:reductions],
+           at: System.monotonic_time(:millisecond)
+         }}
+      end
 
     processes =
-      for {len, bytes, pid} <- busiest,
-          do: %{pid: inspect(pid), message_queue_len: len, memory_bytes: bytes}
+      counters
+      |> Enum.sort_by(fn {_, item} -> {item.queue, item.memory} end, :desc)
+      |> Enum.take(state.top)
+      |> Enum.map(fn {pid, info} ->
+        %{pid: inspect(pid), message_queue_len: info.queue, memory_bytes: info.memory}
+      end)
+
+    reductions =
+      Diagnostics.reductions(counters, previous)
+      |> Enum.take(state.top)
+      |> Enum.map(fn item ->
+        %{
+          pid: inspect(item.pid),
+          reductions_delta: item.delta,
+          reductions_per_second: item.reductions_per_second,
+          share: item.share
+        }
+      end)
+
+    tables =
+      Diagnostics.Ets.collect()
+      |> Enum.reject(fn {table, _} -> table == state.table end)
+      |> Enum.sort_by(fn {_, info} -> info.memory_bytes end, :desc)
+      |> Enum.take(state.tables)
+      |> Enum.map(fn {_, info} ->
+        %{
+          id: inspect(info.id),
+          name: inspect(info.name),
+          owner: inspect(info.owner),
+          memory_bytes: info.memory_bytes,
+          size: info.size
+        }
+      end)
 
     metrics = %{
       memory_bytes: vm.memory_bytes.total,
@@ -275,14 +340,16 @@ defmodule CortexEx.Recorder do
     alerts = for f <- Diagnostics.report(vm, %{}, nil, 10).findings, do: f.type
     alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
 
-    %{
-      id: System.unique_integer([:positive, :monotonic]),
-      at: DateTime.utc_now(),
-      metrics: metrics,
-      alerts: alerts,
-      sampled_processes: length(queues),
-      top_processes: processes
-    }
+    {%{
+       id: System.unique_integer([:positive, :monotonic]),
+       at: DateTime.utc_now(),
+       metrics: metrics,
+       alerts: alerts,
+       sampled_processes: map_size(counters),
+       top_processes: processes,
+       top_reductions: reductions,
+       ets_tables: tables
+     }, counters}
   end
 
   defp http_p95 do

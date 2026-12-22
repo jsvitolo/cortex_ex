@@ -236,7 +236,8 @@ defmodule CortexEx.Diagnostics do
   end
 
   # Reductions each process did between the samples, busiest first.
-  defp reductions(current, before) do
+  @doc false
+  def reductions(current, before) do
     deltas =
       for {pid, info} <- current,
           prev = before[pid],

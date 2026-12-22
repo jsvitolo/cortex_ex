@@ -321,12 +321,13 @@ config :cortex_ex, :flight_recorder,
   enabled: true,
   interval_ms: 10_000,
   retention_minutes: 60,
-  top_processes: 20
+  top_processes: 20,
+  top_tables: 10
 ```
 
 The detailed `enabled` setting takes precedence. The interval accepts 1–60
-seconds in milliseconds, retention accepts 1–1,440 minutes, and the mailbox
-ranking accepts 1–50 processes. Each node keeps at most 3,600 samples in
+seconds in milliseconds, retention accepts 1–1,440 minutes, and each ranking
+accepts 1–50 entries. Each node keeps at most 3,600 samples in
 private ETS. Expired samples are discarded on reads and collection. Restarting
 the recorder loses its history and restores the configured startup behavior.
 
@@ -339,9 +340,9 @@ the recorder loses its history and restores the configured startup behavior.
 
 Samples contain memory by category, process, port and atom counts, normal run
 queue length, mailbox sizes and HTTP p95 from retained requests in the last
-minute (null if unavailable). Only aggregate request metrics and process
-metadata are stored. Alert types cover VM limits, scheduler pressure and a
-sampled mailbox of at least 100 messages. A second instance of an existing
+minute (null if unavailable). The recorder stores aggregate request metrics and
+process and table metadata. Alerts cover VM limits, scheduler pressure, a
+sampled mailbox of at least 100 messages and sustained growth. A second instance of an existing
 alert type does not wake a waiter. Up to 100 calls may wait per node.
 
 Each scan inspects a maximum of 10,000 processes, randomly sampled on larger
@@ -351,6 +352,33 @@ least 100 times the last collection duration. This is a heuristic. Check
 timeout. With two or more retained samples, `diagnose.history` compares the
 oldest and latest recorded samples, including their timestamps. This window
 can predate the current diagnosis if recording has stopped.
+
+#### Reading a recorded incident
+
+- `ets_tables` lists the largest tables by memory, excluding the recorder’s own
+  buffer. Each entry contains the table ID, name, owner PID, row count and
+  bytes. The recorder never reads rows. `trend.ets_deltas` compares the same
+  table IDs in both snapshots. A recreated table with the same name starts
+  a separate history.
+- `top_reductions` ranks processes by work since the previous sample. It reports
+  the delta, reductions per second and share of positive deltas across matched
+  PIDs. Reductions approximate BEAM work and cannot measure CPU time directly.
+  The first sample has no ranking. A PID must appear in both samples.
+- `trends` records the four observed values and sample IDs when a metric rises
+  at every step and meets the minimum total change below. The most recent
+  sample’s trends also appear in `diagnose.history.trends`. Each trend has its
+  own window independent of the two endpoints selected for a snapshot diff.
+
+| Alert | Minimum increase over four samples |
+|---|---|
+| `memory_growth` | 10 MiB and 10% of initial BEAM memory |
+| `ets_growth` | 1 MiB and 10% for the same table |
+| `mailbox_growth` | 100 messages for the same PID |
+| `http_latency_growth` | 50 ms and 25% in HTTP p95 |
+
+Missing measurements, leaving the relevant ranking, or stopping recording
+break the sequence. An absent entry can reflect sampling or the ranking
+limit. Growth alone does not establish a leak or its cause.
 
 ## MCP Configuration
 
