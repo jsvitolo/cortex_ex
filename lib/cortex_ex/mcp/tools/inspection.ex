@@ -8,6 +8,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
   @access %{
     profile: :read,
     hot_spots: :read,
+    bandit_watch: :intrusive,
     telemetry_handlers_watch: :intrusive,
     trace_calls: :intrusive,
     call_latency: :intrusive,
@@ -29,6 +30,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     },
     duration_ms: %{type: "integer", minimum: 50, maximum: 3000, default: 500}
   }
+  @bandit Map.delete(@common, :pid)
   @watch @common |> Map.delete(:pid) |> Map.put(:event, TelemetryHandlers.event_schema())
   @gc Map.take(@common, [:pid, :reason])
   @gc_timeout 1000
@@ -51,6 +53,19 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
   def tools do
     [
+      %{
+        name: "bandit_watch",
+        access: @access.bandit_watch,
+        description:
+          "Temporarily count node-wide Thousand Island admissions and failures, Phoenix endpoint and channel activity alongside tracked HTTP latency. Requires an audit reason.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @bandit,
+          required: ["reason"]
+        },
+        callback: &call(:bandit_watch, &1)
+      },
       %{
         name: "telemetry_handlers_watch",
         access: @access.telemetry_handlers_watch,
@@ -153,6 +168,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
   def prepare(mode, args) when is_map(args) do
     props =
       case mode do
+        :bandit_watch -> @bandit
         :telemetry_handlers_watch -> @watch
         :force_gc -> @gc
         :trace_calls -> Map.merge(@common, @trace)
@@ -173,6 +189,9 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
       duration not in 50..3000 ->
         {:error, "duration_ms must be 50 to 3000"}
+
+      mode == :bandit_watch ->
+        {:ok, fn -> RuntimeInspection.run(nil, duration, :bandit_watch) end}
 
       mode == :telemetry_handlers_watch ->
         with {:ok, event} <- TelemetryHandlers.event(args["event"]) do

@@ -15,6 +15,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         Check the local BEAM for resource pressure, scheduler backlog, long mailboxes,
         large processes and ETS tables, supervisor restart loops, callers blocked on
         one process, call deadlocks, allocator fragmentation and busy processes.
+        Checks Thousand Island HTTP listeners for full connection partitions.
         Checks Telemetry registrations for repeated callbacks per event and missing exports.
         Checks VM and cgroup limits, observed throttling and OOM events when available.
         Includes memory categories, RSS when available, sampled GC activity and recorded heap trends. Never forces GC.

@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,21 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="bandit">
+<h2>Por que clientes não conseguem se conectar apesar das respostas rápidas?</h2>
+<p>Comece com <code>bandit</code> em modo de leitura. A ocupação é uma fotografia atual. A janela consulta as requisições concluídas que o RequestTracker ainda mantém, por padrão nos últimos 60 segundos.</p>
+<pre><code>{"name":"bandit","arguments":{"window_ms":30000}}</code></pre>
+<ol>
+<li>Em <code>server.listeners</code>, compare <code>connections</code>, <code>capacity</code> e <code>full_partitions</code>. Cada acceptor tem seu próprio limite. Mesmo com 50% de ocupação total, um deles pode estar sem vagas. O <code>diagnose</code> sinaliza <code>http_capacity</code> e eleva o alerta a crítico quando todas as vagas acabam.</li>
+<li>Um acceptor em <code>accepting</code> aguarda clientes normalmente. Já <code>capacity_wait</code> indica uma tentativa de obter vaga. Confira <code>sampled</code> antes de interpretar <code>sampled_connections</code>. A estimativa usa o estado dos processos e pode classificar como ociosa uma conexão HTTP/2 com streams ativos.</li>
+<li>Compare o p95 das requisições rastreadas com <code>requests.slow_endpoints</code>, que agrupa durações a partir de 500 ms. Sem amostras, o p95 fica nulo. Requisições recusadas antes de entrar na aplicação não aparecem nessa métrica.</li>
+<li>Em <code>phoenix.routers</code>, revise <code>possible_shadows</code>. Uma rota anterior como <code>/users/:id</code> pode capturar <code>/users/new</code>. Confira as restrições de host antes de alterar a ordem. A análise dos módulos carregados do Phoenix funciona também sem Bandit.</li>
+</ol>
+<p>Para acompanhar o tráfego, use <code>bandit_watch</code> com <code>can_intrusive</code> e justificativa. A janela aceita de 50 a 3.000 ms. O observador temporário conta eventos do nó inteiro e é removido ao final.</p>
+<pre><code>{"name":"bandit_watch","arguments":{"duration_ms":1000,"reason":"INC-46"}}</code></pre>
+<p>Se <code>possible_refusals</code> subir com partições cheias e p95 baixo, investigue falta de vagas. O contador inclui falhas de criação sem motivo específico. Compare com <code>fd_exhaustion</code>, falhas com erro explícito e <code>slow_channel_events</code>. A coincidência temporal não identifica qual listener ou canal originou a falha.</p>
+<p>A leitura dos listeners requer OTP 26 ou superior e Thousand Island 1.x. Confira <code>server.status</code> e as versões. A descoberta cobre até 20.000 processos, oito listeners e 256 partições por listener. A amostragem cobre até 256 conexões por listener e ignora partições acima de 1.000 conexões. Os eventos disponíveis variam com a versão.</p>
 </section>
 <section id="telemetry">
 <h2>Como investigar handlers de Telemetry</h2>

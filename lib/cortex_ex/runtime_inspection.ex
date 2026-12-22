@@ -46,6 +46,9 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(nil, duration, :bandit_watch),
+    do: CortexEx.RuntimeInspection.BanditWatch.run(duration)
+
   defp inspect_target(nil, duration, {:telemetry_handlers_watch, event}) do
     CortexEx.RuntimeInspection.HandlerWatch.run(event, duration)
   end

@@ -103,68 +103,26 @@ defmodule CortexEx.RuntimeInspection.HandlerWatch do
 
   def failure(_, _, _, _), do: :ok
 
-  # A separate owner survives even a heap-limit kill of the inspection worker.
-  # Wait for it to detach before returning or taking the final inventory.
   defp observe(event, counters, duration, functions) do
-    worker = self()
-    id = {__MODULE__, make_ref()}
+    CortexEx.RuntimeInspection.Observer.run(
+      __MODULE__,
+      [[:telemetry, :handler, :failure]],
+      &__MODULE__.failure/4,
+      {event, counters},
+      duration,
+      fn ->
+        start = now()
 
-    {owner, mon} =
-      spawn_monitor(fn ->
-        ref = Process.monitor(worker)
-
-        try do
-          :ok =
-            :telemetry.attach(
-              id,
-              [:telemetry, :handler, :failure],
-              &__MODULE__.failure/4,
-              {event, counters}
-            )
-
-          send(worker, {id, :ready})
-
-          receive do
-            {^id, :stop} -> :ok
-            {:DOWN, ^ref, :process, ^worker, _} -> :ok
-          after
-            duration + 500 -> :ok
-          end
-        after
-          :telemetry.detach(id)
-        end
-      end)
-
-    receive do
-      {^id, :ready} ->
-        state =
-          try do
-            start = now()
-
-            sample(functions, start, start + duration, %{
-              rounds: 0,
-              selected: [],
-              hits: %{},
-              streaks: %{},
-              longest: %{},
-              truncated: false
-            })
-          after
-            send(owner, {id, :stop})
-          end
-
-        receive do
-          {:DOWN, ^mon, :process, ^owner, :normal} -> {:ok, state}
-          {:DOWN, ^mon, :process, ^owner, _} -> {:error, "Failed to detach Telemetry observer"}
-        after
-          300 -> {:error, "Telemetry observer cleanup timed out"}
-        end
-
-      {:DOWN, ^mon, :process, ^owner, _} ->
-        {:error, "Could not attach Telemetry observer"}
-    after
-      300 -> {:error, "Telemetry observer startup timed out"}
-    end
+        sample(functions, start, start + duration, %{
+          rounds: 0,
+          selected: [],
+          hits: %{},
+          streaks: %{},
+          longest: %{},
+          truncated: false
+        })
+      end
+    )
   end
 
   defp sample(functions, start, deadline, state) do

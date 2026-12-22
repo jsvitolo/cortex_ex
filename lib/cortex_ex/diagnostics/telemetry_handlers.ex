@@ -54,7 +54,8 @@ defmodule CortexEx.Diagnostics.TelemetryHandlers do
   defp group(entries) do
     entries
     |> Enum.reject(fn item ->
-      item.function == (&CortexEx.RuntimeInspection.HandlerWatch.failure/4)
+      item.function == (&CortexEx.RuntimeInspection.HandlerWatch.failure/4) or
+        item.function == (&CortexEx.RuntimeInspection.BanditWatch.event/4)
     end)
     |> Enum.frequencies_by(fn item ->
       fun = item.function

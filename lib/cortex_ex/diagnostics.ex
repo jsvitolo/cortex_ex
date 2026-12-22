@@ -100,9 +100,11 @@ defmodule CortexEx.Diagnostics do
     postgres = Postgrex.pools(Postgrex.repos())
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
+    http = CortexEx.Diagnostics.HTTPServer.snapshot()
 
     extra =
-      handler_findings ++
+      CortexEx.Diagnostics.HTTPServer.findings(http) ++
+        handler_findings ++
         VMConfig.findings(config) ++
         Postgrex.findings(postgres.pools) ++
         Supervisors.findings(supervisors.supervisors) ++
@@ -110,6 +112,7 @@ defmodule CortexEx.Diagnostics do
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
+    |> Map.put(:bandit, http)
     |> Map.put(:telemetry_handlers, handlers)
     |> Map.put(:vm_config, config)
     |> Map.put(:memory, %{
