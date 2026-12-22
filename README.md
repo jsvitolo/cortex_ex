@@ -123,16 +123,16 @@ in depth, not a substitute):
 #### 2. Allowlist & permissions
 
 Domain restriction alone is coarse — each email must also be allowlisted, with
-a permission level. Tools are classified in three levels:
+a permission level. The four access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
 | `:read` | Metadata and introspection: `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data` or `can_write` |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
+| `:intrusive` | `trace_calls`, `profile`, `diagnose` with `deep: true` | members with `can_intrusive` |
 
-Roles: `member` (with `can_read_data` and `can_write` flags, both off by
-default) and `admin`. `can_write` includes data access, because
+Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
 `project_eval` can read anything. `tools/list` only shows what the caller may
 use; `tools/call` re-enforces, and a denied call says which access is missing;
 removal or demotion applies on the next request.
@@ -154,17 +154,17 @@ config :cortex_ex,
 
 Migration (tables `cortex_ex_users` and `cortex_ex_audit_log`):
 
-**Upgrading from 0.6:** version 2 adds `cortex_ex_users.can_read_data`. Run it
-as part of the deploy, before the new release takes traffic: until the column
-exists, user lookups fail and members are denied (config admins keep access).
-Existing members start without data access; grant it in the admin UI.
+**Upgrading an existing database** — Run the version 3 migration before
+serving traffic. User lookups fail until the column exists. Version 3 adds
+`cortex_ex_users.can_intrusive` with a default of false. It also applies any
+missing earlier migrations. Rolling back this example removes only the new flag.
 
 ```elixir
-defmodule MyApp.Repo.Migrations.UpgradeCortexExV2 do
+defmodule MyApp.Repo.Migrations.UpgradeCortexExV3 do
   use Ecto.Migration
 
-  def up, do: CortexEx.Migration.up(version: 2)
-  def down, do: CortexEx.Migration.down(version: 2)
+  def up, do: CortexEx.Migration.up(version: 3)
+  def down, do: CortexEx.Migration.down(version: 3)
 end
 ```
 
@@ -311,6 +311,46 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Runtime tracing and profiling
+
+Choose a live local PID from a finding and replace the example PID below.
+These examples show the `params` object for MCP `tools/call`.
+
+```json
+{"name":"profile","arguments":{"pid":"#PID<0.123.0>","reason":"INC-42","duration_ms":500}}
+```
+
+`profile` samples the current function, status and reductions about every
+10 ms. The top ten functions include time spent waiting. Use the status
+counts to interpret the samples. They do not measure CPU utilization.
+
+```json
+{"name":"diagnose","arguments":{"deep":true,"pid":"#PID<0.123.0>","reason":"INC-42"}}
+```
+
+Deep diagnosis runs the usual checks first, then adds a fresh `profile` to
+the response. The profile stays out of the shared diagnosis cache.
+
+```json
+{"name":"trace_calls","arguments":{"pid":"#PID<0.123.0>","module":"MyApp.Worker","function":"handle_call","arity":3,"duration_ms":500,"limit":20,"reason":"INC-42"}}
+```
+
+`trace_calls` uses an isolated OTP 27+ trace session for one exact function
+in a loaded module. It reports caller and time offset in microseconds,
+without arguments or return values. It stops at the event limit (1–100,
+default 20), on target exit or at the deadline. Choose low-volume functions.
+A busy function can generate events faster than the tracer can consume them.
+
+One inspection runs per node. Overlapping requests fail immediately.
+`duration_ms` ranges from 50 to 3000 and defaults to 500. Each request
+requires a reason of 1–256 characters. Use an incident ID and omit secrets.
+MCP audits include the reason, requested operation and result.
+
+Grant `can_intrusive` in the admin UI. Write access alone does not authorize
+these tools, though `project_eval` already allows arbitrary code execution.
+With authentication disabled, requests retain admin access and inspection
+audits use the actor `unauthenticated`.
 
 ### PostgreSQL diagnostics
 

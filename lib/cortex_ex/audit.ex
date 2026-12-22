@@ -17,14 +17,17 @@ defmodule CortexEx.Audit do
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @spec tool_call(String.t(), String.t(), map(), :ok | :error | :denied) :: :ok
-  def tool_call(actor_email, tool_name, args, status) do
+  def tool_call(actor_email, tool_name, args, status),
+    do: tool_call(actor_email, tool_name, args, status, %{})
+
+  def tool_call(actor_email, tool_name, args, status, metadata) do
     entry = %{
       actor_email: actor_email,
       action: "tool_call",
       tool_name: tool_name,
       args: truncate_args(args),
       result_status: to_string(status),
-      metadata: %{},
+      metadata: metadata,
       inserted_at: DateTime.utc_now()
     }
 
@@ -113,7 +116,10 @@ defmodule CortexEx.Audit do
             :ok
 
           {:error, reason} = error ->
-            Logger.warning("CortexEx.Audit: failed to persist #{length(entries)} entries: #{inspect(reason)}")
+            Logger.warning(
+              "CortexEx.Audit: failed to persist #{length(entries)} entries: #{inspect(reason)}"
+            )
+
             error
         end
     end
@@ -132,7 +138,8 @@ defmodule CortexEx.Audit do
     _ -> %{"_unencodable" => true}
   end
 
-  defp schedule_flush, do: Process.send_after(self(), :flush, audit_config(:flush_interval, 2_000))
+  defp schedule_flush,
+    do: Process.send_after(self(), :flush, audit_config(:flush_interval, 2_000))
 
   defp max_buffer, do: audit_config(:max_buffer, 50)
 

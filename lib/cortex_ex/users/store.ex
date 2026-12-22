@@ -13,6 +13,7 @@ defmodule CortexEx.Users.Store do
           role: String.t(),
           can_write: boolean(),
           can_read_data: boolean(),
+          can_intrusive: boolean(),
           inserted_by: String.t() | nil,
           inserted_at: DateTime.t() | nil
         }

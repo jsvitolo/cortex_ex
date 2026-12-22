@@ -24,6 +24,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
       attrs = %{
         email: params["email"],
         role: "member",
+        can_intrusive: params["can_intrusive"] == "true",
         can_write: params["can_write"] == "true",
         can_read_data: params["can_read_data"] == "true",
         inserted_by: socket.assigns.actor
@@ -37,6 +38,12 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
     def handle_event("toggle_write", %{"email" => email, "to" => to}, socket) do
       email
       |> Users.set_can_write(to == "true", socket.assigns.actor)
+      |> handle_result(socket)
+    end
+
+    def handle_event("toggle_intrusive", %{"email" => email, "to" => to}, socket) do
+      email
+      |> Users.set_can_intrusive(to == "true", socket.assigns.actor)
       |> handle_result(socket)
     end
 
@@ -115,6 +122,9 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
             <label style="display: flex; gap: 0.25rem; align-items: center;">
               <input type="checkbox" name="can_write" value="true" /> write
             </label>
+            <label style="display: flex; gap: 0.25rem; align-items: center;">
+              <input type="checkbox" name="can_intrusive" value="true" /> intrusive
+            </label>
             <button style="padding: 0.5rem 1rem; background: #4f46e5; color: white; border: 0; border-radius: 6px; cursor: pointer;">
               Add
             </button>
@@ -132,6 +142,7 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
                   Data
                 </th>
                 <th style="padding: 0.5rem;">Write</th>
+                <th style="padding: 0.5rem;">Intrusive</th>
                 <th style="padding: 0.5rem;"></th>
               </tr>
             </thead>
@@ -180,6 +191,20 @@ if Code.ensure_loaded?(Phoenix.LiveView) do
                         style="cursor: pointer; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.2rem 0.6rem; background: white;"
                       >
                         <%= if user.can_write, do: "on", else: "off" %>
+                      </button>
+                    <% end %>
+                  </td>
+                  <td style="padding: 0.5rem;">
+                    <%= if user.role == "admin" do %>
+                      —
+                    <% else %>
+                      <button
+                        phx-click="toggle_intrusive"
+                        phx-value-email={user.email}
+                        phx-value-to={to_string(not user.can_intrusive)}
+                        style="cursor: pointer; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.2rem 0.6rem; background: white;"
+                      >
+                        <%= if user.can_intrusive, do: "on", else: "off" %>
                       </button>
                     <% end %>
                   </td>

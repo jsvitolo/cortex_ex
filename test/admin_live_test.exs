@@ -38,7 +38,8 @@ defmodule CortexEx.AdminLiveTest do
         socket
       )
 
-    assert Users.get_permissions("ana@empresa.com") == {:member, %{write: false, read_data: true}}
+    assert Users.get_permissions("ana@empresa.com") ==
+             {:member, %{write: false, read_data: true, intrusive: false}}
 
     {:noreply, socket} =
       AdminLive.handle_event(
@@ -48,7 +49,16 @@ defmodule CortexEx.AdminLiveTest do
       )
 
     assert Users.get_permissions("ana@empresa.com") ==
-             {:member, %{write: false, read_data: false}}
+             {:member, %{write: false, read_data: false, intrusive: false}}
+
+    {:noreply, socket} =
+      AdminLive.handle_event(
+        "toggle_intrusive",
+        %{"email" => "ana@empresa.com", "to" => "true"},
+        socket
+      )
+
+    assert {:member, %{intrusive: true, write: false}} = Users.get_permissions("ana@empresa.com")
 
     assert socket.assigns.error == nil
   end

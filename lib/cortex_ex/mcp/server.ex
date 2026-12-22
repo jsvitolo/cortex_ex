@@ -53,6 +53,9 @@ defmodule CortexEx.MCP.Server do
 
     case permissions(identity) do
       :denied ->
+        if inspection(name, arguments),
+          do: audit(identity, name, arguments, {:error, {:forbidden, :intrusive}})
+
         unauthorized(req)
 
       perms ->
@@ -62,6 +65,9 @@ defmodule CortexEx.MCP.Server do
         case result do
           {:ok, value} ->
             tool_result(req, to_string(value), false)
+
+          {:error, {:forbidden, :intrusive}} ->
+            tool_result(req, "Access denied: this operation requires can_intrusive.", true)
 
           {:error, {:forbidden, :read_data}} ->
             tool_result(
@@ -99,9 +105,19 @@ defmodule CortexEx.MCP.Server do
   defp permissions(nil), do: :admin
   defp permissions(%Identity{email: email}), do: Users.get_permissions(email)
 
-  defp audit(nil, _name, _arguments, _result), do: :ok
+  defp inspection("diagnose", %{"deep" => true}), do: "profile"
+  defp inspection(name, _) when name in ["trace_calls", "profile"], do: name
+  defp inspection(_, _), do: nil
 
-  defp audit(%Identity{email: email}, name, arguments, result) do
+  defp audit(nil, name, arguments, result) do
+    if inspection(name, arguments), do: audit_call("unauthenticated", name, arguments, result)
+    :ok
+  end
+
+  defp audit(%Identity{email: email}, name, arguments, result),
+    do: audit_call(email, name, arguments, result)
+
+  defp audit_call(email, name, arguments, result) do
     status =
       case result do
         {:ok, _} -> :ok
@@ -109,7 +125,26 @@ defmodule CortexEx.MCP.Server do
         {:error, _} -> :error
       end
 
-    Audit.tool_call(email, name, arguments, status)
+    case inspection(name, arguments) do
+      nil ->
+        Audit.tool_call(email, name, arguments, status)
+
+      kind ->
+        args =
+          if is_map(arguments),
+            do: Map.take(arguments, ~w(reason pid duration_ms module function arity limit deep)),
+            else: %{}
+
+        reason = if is_binary(args["reason"]), do: String.slice(args["reason"], 0, 256)
+
+        metadata = %{
+          reason: reason,
+          requested: kind,
+          enabled: if(status == :ok, do: [kind], else: [])
+        }
+
+        Audit.tool_call(email, name, args, status, metadata)
+    end
   end
 
   defp tool_result(req, text, is_error) do

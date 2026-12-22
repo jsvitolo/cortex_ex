@@ -1,6 +1,7 @@
 defmodule CortexEx.MCP.Tools.Diagnose do
   @moduledoc false
   alias CortexEx.Diagnostics
+  alias CortexEx.MCP.Tools.Inspection
   alias CortexEx.Diagnostics.{Cache, Conclusions}
 
   @max_limit 50
@@ -41,7 +42,38 @@ defmodule CortexEx.MCP.Tools.Diagnose do
     ]
   end
 
+  def with_deep_schema(tool) do
+    update_in(tool, [:inputSchema, :properties], fn properties ->
+      properties
+      |> Map.merge(Inspection.common())
+      |> Map.put(:deep, %{
+        type: "boolean",
+        default: false,
+        description: "Add an uncached profile of one PID. Requires pid and reason."
+      })
+    end)
+  end
+
+  def deep(args) do
+    {base, inspection} = Map.split(args, ["quick", "limit"])
+
+    with {:ok, options} <- options(base),
+         {:ok, run_profile} <- Inspection.prepare(:profile, Map.delete(inspection, "deep")),
+         {:ok, json} <- run_exclusive(options.quick, options.limit),
+         {:ok, profile} <- run_profile.() do
+      json |> Jason.decode!() |> Map.put("profile", profile) |> Jason.encode()
+    end
+  end
+
+  def diagnose(%{"deep" => false} = args), do: diagnose(Map.delete(args, "deep"))
+
   def diagnose(args) when is_map(args) do
+    with {:ok, options} <- options(args), do: run_exclusive(options.quick, options.limit)
+  end
+
+  def diagnose(_), do: {:error, "Expected an object"}
+
+  defp options(args) do
     quick = Map.get(args, "quick", false)
     limit = Map.get(args, "limit", 10)
 
@@ -49,11 +81,9 @@ defmodule CortexEx.MCP.Tools.Diagnose do
       Map.keys(args) -- ["quick", "limit"] != [] -> {:error, "Expected only quick and limit"}
       not is_boolean(quick) -> {:error, "quick must be a boolean"}
       limit not in 1..@max_limit -> {:error, "limit must be an integer from 1 to 50"}
-      true -> run_exclusive(quick, limit)
+      true -> {:ok, %{quick: quick, limit: limit}}
     end
   end
-
-  def diagnose(_), do: {:error, "Expected an object"}
 
   # Only one diagnose runs per node at a time; concurrent calls fail fast
   # instead of queuing more full process scans.

@@ -17,7 +17,9 @@ defmodule CortexEx.Users do
   data tools too. `read_data` alone covers tools that return application data.
   """
   @type permissions ::
-          :admin | {:member, %{write: boolean(), read_data: boolean()}} | :denied
+          :admin
+          | {:member, %{write: boolean(), read_data: boolean(), intrusive: boolean()}}
+          | :denied
 
   @spec config_admins() :: [String.t()]
   def config_admins do
@@ -69,6 +71,7 @@ defmodule CortexEx.Users do
           role: "admin",
           can_write: true,
           can_read_data: true,
+          can_intrusive: true,
           inserted_by: "config",
           inserted_at: nil,
           source: :config
@@ -91,7 +94,8 @@ defmodule CortexEx.Users do
         email: email,
         role: user.role,
         can_write: user.can_write,
-        can_read_data: Map.get(user, :can_read_data, false)
+        can_read_data: Map.get(user, :can_read_data, false),
+        can_intrusive: Map.get(user, :can_intrusive, false)
       })
 
       {:ok, user}
@@ -109,6 +113,13 @@ defmodule CortexEx.Users do
   def set_can_read_data(email, can_read_data, actor) when is_boolean(can_read_data) do
     update_stored(email, %{can_read_data: can_read_data}, actor, "permission_changed", %{
       can_read_data: can_read_data
+    })
+  end
+
+  @spec set_can_intrusive(String.t(), boolean(), String.t()) :: {:ok, map()} | {:error, term()}
+  def set_can_intrusive(email, value, actor) when is_boolean(value) do
+    update_stored(email, %{can_intrusive: value}, actor, "permission_changed", %{
+      can_intrusive: value
     })
   end
 
@@ -156,7 +167,12 @@ defmodule CortexEx.Users do
             :admin
 
           {:ok, user} ->
-            {:member, %{write: user.can_write, read_data: Map.get(user, :can_read_data, false)}}
+            {:member,
+             %{
+               write: user.can_write,
+               read_data: Map.get(user, :can_read_data, false),
+               intrusive: Map.get(user, :can_intrusive, false)
+             }}
 
           {:error, reason} ->
             warn_store(reason) && :denied
