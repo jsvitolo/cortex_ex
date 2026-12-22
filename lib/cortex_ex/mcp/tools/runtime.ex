@@ -313,6 +313,17 @@ defmodule CortexEx.MCP.Tools.Runtime do
   def process_info(_), do: {:error, "pid parameter is required"}
 
   @doc false
+  def live_local_pid(value) do
+    with true <- is_binary(value) and byte_size(value) <= 64,
+         pid when is_pid(pid) and node(pid) == node() <- parse_pid(value),
+         true <- Process.alive?(pid) do
+      {:ok, pid}
+    else
+      _ -> {:error, "Expected a live local PID"}
+    end
+  end
+
+  @doc false
   def parse_pid(str) when is_binary(str) do
     # Handle formats: "#PID<0.123.0>", "<0.123.0>", "0.123.0"
     cleaned =

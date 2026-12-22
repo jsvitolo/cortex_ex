@@ -165,23 +165,14 @@ defmodule CortexEx.MCP.Tools.Inspection do
         end
 
       true ->
-        with {:ok, pid} <- target(args["pid"]), {:ok, operation} <- operation(mode, args) do
+        with {:ok, pid} <- Runtime.live_local_pid(args["pid"]),
+             {:ok, operation} <- operation(mode, args) do
           {:ok, fn -> RuntimeInspection.run(pid, duration, operation) end}
         end
     end
   end
 
   def prepare(_, _), do: {:error, "Expected an object"}
-
-  defp target(value) do
-    with true <- is_binary(value) and byte_size(value) <= 64,
-         pid when is_pid(pid) and node(pid) == node() <- Runtime.parse_pid(value),
-         true <- Process.alive?(pid) do
-      {:ok, pid}
-    else
-      _ -> {:error, "Expected a live local PID"}
-    end
-  end
 
   defp operation(mode, _) when mode in [:profile, :call_latency, :force_gc], do: {:ok, mode}
 

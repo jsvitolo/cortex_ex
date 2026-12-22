@@ -46,6 +46,10 @@ defmodule CortexEx.RuntimeInspection do
     end
   end
 
+  defp inspect_target(pid, duration, :binary_leak) do
+    CortexEx.Diagnostics.BinaryRefs.scan(pid, duration)
+  end
+
   defp inspect_target(pid, timeout, :force_gc) do
     ref = make_ref()
     :async = :erlang.garbage_collect(pid, type: :major, async: ref)
