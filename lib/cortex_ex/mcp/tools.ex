@@ -16,6 +16,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.Diagnose,
     CortexEx.MCP.Tools.Cluster,
+    CortexEx.MCP.Tools.CrashDump,
     CortexEx.MCP.Tools.Inspection,
     CortexEx.MCP.Tools.Memory,
     CortexEx.MCP.Tools.VMConfig,

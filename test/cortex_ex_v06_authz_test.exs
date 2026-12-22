@@ -13,7 +13,7 @@ defmodule CortexExV06AuthzTest do
   @data_reader {:member, %{write: false, read_data: true, intrusive: false}}
   @writer {:member, %{write: true, read_data: false, intrusive: false}}
 
-  @read_data_tools ~w(app_config ets_lookup failed_jobs genserver_state get_config get_error_detail
+  @read_data_tools ~w(app_config crash_dump ets_lookup failed_jobs genserver_state get_config get_error_detail
                       get_errors get_logs get_request_detail live_view_assigns replay_request
                       slow_queries sync_errors_to_memory telemetry_metrics)
 

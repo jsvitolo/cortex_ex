@@ -84,6 +84,9 @@ defmodule CortexEx.BanditTest do
       |> Plug.Conn.put_private(:phoenix_action, :show)
 
     CortexEx.RequestTracker.track_request(conn, 701)
+    # Wait for the asynchronous tracker to timestamp the request before the window closes.
+    assert [%{duration_ms: 701}] = CortexEx.RequestTracker.get_recent_requests(1)
+
     assert {:ok, json} = Tools.call("bandit", %{"window_ms" => 1000}, @reader)
     refute json =~ "secret"
     result = Jason.decode!(json)

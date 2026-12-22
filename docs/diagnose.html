@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,20 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="crash-dump">
+<h2>Como investigar uma queda com o nó desligado?</h2>
+<p>Em uma instância saudável do CortexEx, disponibilize uma cópia de <code>erl_crash.dump</code> em diretório controlado pelo operador, de preferência somente para leitura. Cadastre o caminho absoluto de um arquivo regular em <code>runtime.exs</code>. O leitor rejeita links simbólicos.</p>
+<pre><code>config :cortex_ex, crash_dumps: %{"incidente-42" =&gt; "/srv/incidentes/42/erl_crash.dump"}</code></pre>
+<p>Use a permissão <code>read_data</code>. A chamada aceita apenas o identificador cadastrado, com até 64 letras ASCII, dígitos, hífens ou sublinhados. A auditoria registra o resultado e omite todos os argumentos.</p>
+<pre><code>{"name":"crash_dump","arguments":{"dump_id":"incidente-42"}}</code></pre>
+<ol>
+<li>Confira <code>coverage.stop</code>. O valor <code>end</code> indica que o leitor encontrou o marcador final. <code>eof</code> indica fim de arquivo sem esse marcador. <code>aborted</code> indica que a BEAM interrompeu a gravação. <code>byte_limit</code> e <code>time_limit</code> indicam leitura parcial por limite de análise.</li>
+<li>Consulte <code>missing_sections</code> e <code>oversized_lines</code>. A ausência de uma seção pode significar que não havia recursos daquele tipo ou que o leitor não chegou até ela. Os totais e rankings valem apenas para a parte analisada.</li>
+<li>Veja <code>evidence.declared_cause</code>. Se aparecer <code>allocation_failure</code>, compare a memória da BEAM com os limites do contêiner no momento da queda. Uma falha de alocação por si só não comprova vazamento.</li>
+<li>Em <code>evidence.top</code>, confira os cinco maiores processos por memória, filas por número de mensagens, tabelas ETS por palavras, portas por bytes em fila e pilhas por quadros reconhecidos. Cada pilha mostra até oito categorias de quadros. <code>hypotheses</code> sugere verificações adicionais.</li>
+</ol>
+<p>Um processo isolado lê blocos de 16 KiB por até dois segundos ou 64 MiB e ignora linhas acima de 1.024 bytes. O limite de memória do leitor ou o prazo máximo de 2,5 segundos pode encerrar a análise sem relatório. Mensagens, termos do heap, variáveis de ambiente e texto livre da falha ficam fora da resposta.</p>
 </section>
 <section id="cluster">
 <h2>Qual nó está se comportando de forma diferente?</h2>
