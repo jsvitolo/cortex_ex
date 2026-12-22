@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -142,6 +142,18 @@ end</pre>
 <dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
+</section>
+<section id="vm-config">
+<h2>Como identificar limites do contêiner</h2>
+<p>Chame <code>vm_config</code> com acesso de leitura ou consulte <code>diagnose.vm_config</code>. Em Linux, a ferramenta usa os controladores disponíveis de cgroups v1 e v2. Fora do Linux, a seção da BEAM continua disponível.</p>
+<pre><code>{"name":"vm_config","arguments":{}}</code></pre>
+<ol>
+<li>Compare <code>schedulers_online</code> com <code>cpu_capacity</code>. A diferença ajuda a investigar a configuração. Só há alerta de CPU quando o coletor observa limitação em pelo menos 20% dos períodos, com pelo menos dois períodos medidos.</li>
+<li>Leia <code>cpu.window.throttled_periods_pct</code> como frequência de limitação. Por exemplo, 100% significa que o limite foi atingido em todos os períodos observados. Confira a recorrência em <code>history</code> antes de ajustar a quota ou os schedulers.</li>
+<li>Confira <code>memory.used_pct</code>. O alerta começa em 85% e passa a crítico em 95%. O contador <code>oom_kills_delta</code> indica mortes por falta de memória durante o intervalo. Se <code>ancestor_levels</code> for positivo, o grupo também pode incluir outros serviços.</li>
+<li>Verifique as opções de inicialização em <code>busy_wait</code>. A leitura passiva não mede o tempo de espera ativa. Os limites de processos, portas e átomos ficam em <code>limits</code>.</li>
+</ol>
+<aside>O modo rápido e a primeira amostra do gravador não têm uma janela anterior para comparação. Valores ausentes não equivalem a zero. O gravador reinicia a comparação após uma parada.</aside>
 </section>
 <section id="memoria">
 <h2>Como investigar o crescimento de memória</h2>
