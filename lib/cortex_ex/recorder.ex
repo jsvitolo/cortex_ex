@@ -4,6 +4,7 @@ defmodule CortexEx.Recorder do
 
   alias CortexEx.Diagnostics
   alias CortexEx.Diagnostics.{Memory, VMConfig}
+  alias CortexEx.Prometheus
   alias CortexEx.Recorder.Trends
 
   def start_link(opts) do
@@ -61,6 +62,7 @@ defmodule CortexEx.Recorder do
     end
 
     state = %{
+      prometheus: Prometheus.init_cache(),
       table: :ets.new(__MODULE__, [:ordered_set, :private]),
       interval: interval,
       retention: minutes * 60_000,
@@ -147,12 +149,21 @@ defmodule CortexEx.Recorder do
 
   defp request(:start, %{timer: nil} = state) do
     state = refresh(state)
+
+    # Starting may reuse a recent manual capture. Preserve its original age.
+    if state.prometheus do
+      for {_, start, sample} <- :ets.lookup(state.table, :ets.last(state.table)) do
+        Prometheus.publish(state.prometheus, sample, start, state.next_interval)
+      end
+    end
+
     request(:status, schedule(state, state.next_interval))
   end
 
   defp request(:start, state), do: request(:status, state)
 
   defp request(:stop, state) do
+    Prometheus.clear(state.prometheus)
     if state.timer, do: :erlang.cancel_timer(state.timer)
 
     for {ref, {from, _}} <- state.waiters do
@@ -378,7 +389,9 @@ defmodule CortexEx.Recorder do
 
     cost = System.monotonic_time(:millisecond) - start
     # Leave at least 100 times the observed collection duration before the next scan.
-    %{state | waiters: waiting, cost_ms: cost, next_interval: max(state.interval, cost * 100)}
+    interval = max(state.interval, cost * 100)
+    if state.timer, do: Prometheus.publish(state.prometheus, sample, start, interval)
+    %{state | waiters: waiting, cost_ms: cost, next_interval: interval}
   end
 
   defp collect(state, previous, baseline) do

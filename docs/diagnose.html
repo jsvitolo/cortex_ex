@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -296,6 +296,18 @@ end</pre>
 <p>Se <code>possible_refusals</code> subir com partições cheias e p95 baixo, investigue falta de vagas. O contador inclui falhas de criação sem motivo específico. Compare com <code>fd_exhaustion</code>, falhas com erro explícito e <code>slow_channel_events</code>. A coincidência temporal não identifica qual listener ou canal originou a falha.</p>
 <p>A leitura dos listeners requer OTP 26 ou superior e Thousand Island 1.x. Confira <code>server.status</code> e as versões. A descoberta cobre até 20.000 processos, oito listeners e 256 partições por listener. A amostragem cobre até 256 conexões por listener e ignora partições acima de 1.000 conexões. Os eventos disponíveis variam com a versão.</p>
 </section>
+<section id="prometheus">
+<h2>Alertas com Prometheus</h2>
+<p>Ative o Flight Recorder e o exportador na <a href="../README.md#prometheus-exporter">configuração da aplicação</a>. Colete <code>GET /cortex_ex/metrics</code> de cada nó com um token Bearer dedicado. O endpoint consulta a última amostra em cache.</p>
+<pre><code>cortex_ex_recorder_sample_fresh == 0
+cortex_ex_diagnostic_active{type="pool_saturation"} == 1
+cortex_ex_diagnostic_active{type="rabbitmq_no_consumers"} == 1
+cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
+<p>Monitore também <code>up</code>. Uma amostra expirada, ausente ou com o recorder parado retorna apenas <code>cortex_ex_recorder_sample_fresh 0</code>. Verifique a cobertura de cada integração. O valor zero de um diagnóstico indica que o recorder não o relatou naquela coleta. Pode faltar histórico para detectar uma tendência.</p>
+<p>O exportador limita cada alvo a 61 séries. O único rótulo é <code>type</code>, com 33 valores fixos. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
+<p>O Prometheus guarda a evolução dos agregados. Para investigar um incidente depois de um reinício, ainda pode ser necessário preservar snapshots selecionados, erros, pilhas e contexto de requisições com retenção e acesso próprios.</p>
+</section>
+
 <section id="telemetry">
 <h2>Como investigar handlers de Telemetry</h2>
 <p>Comece com acesso de leitura. Consulte <code>diagnose.telemetry_handlers</code> para ver o resumo ou use o filtro abaixo para listar os callbacks de um evento exato. Sem filtro, a ferramenta considera todos os eventos. O inventário aceita até 2.000 registros.</p>

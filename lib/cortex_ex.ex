@@ -9,6 +9,9 @@ defmodule CortexEx do
   @impl true
   def call(conn, opts) do
     cond do
+      conn.path_info == ["cortex_ex", "metrics"] and CortexEx.Prometheus.enabled?() ->
+        CortexEx.Prometheus.serve(conn)
+
       # Only the paths this plug owns are forwarded; anything else under
       # /cortex_ex (e.g. the admin LiveView) belongs to the host router.
       match?(["cortex_ex", owned | _] when owned in ["mcp", "health"], conn.path_info) ->
@@ -37,7 +40,9 @@ defmodule CortexEx do
     end
   end
 
-  defp resource_metadata_request?(%{path_info: [".well-known", "oauth-protected-resource" | _] = path}) do
+  defp resource_metadata_request?(%{
+         path_info: [".well-known", "oauth-protected-resource" | _] = path
+       }) do
     Auth.enabled?() and path == Auth.metadata_path_info()
   end
 
