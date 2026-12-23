@@ -11,6 +11,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
     bandit_watch: :intrusive,
     telemetry_handlers_watch: :intrusive,
     profile_functions: :intrusive,
+    message_queues: :intrusive,
     trace_calls: :intrusive,
     scheduler_time: :intrusive,
     long_schedules: :intrusive,
@@ -51,6 +52,14 @@ defmodule CortexEx.MCP.Tools.Inspection do
     arity: %{type: "integer", minimum: 0, maximum: 255},
     limit: %{type: "integer", minimum: 1, maximum: 100, default: 20}
   }
+
+  @calls Map.merge(@common, @trace)
+         |> Map.put(:exceptions_only, %{
+           type: "boolean",
+           default: false,
+           description: "Only report escaping exceptions, by class"
+         })
+  @queues Map.put(@common, :limit, %{type: "integer", minimum: 1, maximum: 1000, default: 500})
 
   @hot_spots @common
              |> Map.delete(:pid)
@@ -177,14 +186,27 @@ defmodule CortexEx.MCP.Tools.Inspection do
         callback: &call(:profile_functions, &1)
       },
       %{
-        name: "trace_calls",
-        access: @access.trace_calls,
+        name: "message_queues",
+        access: @access.message_queues,
         description:
-          "Trace one exact function on one local PID in an isolated OTP 27+ session. Returns callers and timestamps without arguments or return values.",
+          "Rank incoming messages by sender for one live local PID. Compare arrivals with net queue growth. Requires OTP 27+ and an audit reason.",
         inputSchema: %{
           type: "object",
           additionalProperties: false,
-          properties: Map.merge(@common, @trace),
+          properties: @queues,
+          required: ~w(pid reason)
+        },
+        callback: &call(:message_queues, &1)
+      },
+      %{
+        name: "trace_calls",
+        access: @access.trace_calls,
+        description:
+          "Trace one exact function on one local PID in an isolated OTP 27+ session. Returns callers and timestamps or, with exceptions_only, exception classes and timestamps.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          properties: @calls,
           required: ~w(pid reason module function arity)
         },
         callback: &call(:trace_calls, &1)
@@ -237,7 +259,9 @@ defmodule CortexEx.MCP.Tools.Inspection do
         :trace_port -> @port_trace
         :telemetry_handlers_watch -> @watch
         :force_gc -> @gc
-        tool when tool in [:trace_calls, :profile_functions] -> Map.merge(@common, @trace)
+        :profile_functions -> Map.merge(@common, @trace)
+        :trace_calls -> @calls
+        :message_queues -> @queues
         :hot_spots -> @hot_spots
         _ -> @common
       end
@@ -307,6 +331,17 @@ defmodule CortexEx.MCP.Tools.Inspection do
 
   defp operation(mode, _) when mode in [:profile, :call_latency, :force_gc], do: {:ok, mode}
 
+  defp operation(:message_queues, args) do
+    limit = Map.get(args, "limit", 500)
+
+    if limit in 1..1000,
+      do: {:ok, {:message_queues, limit}},
+      else: {:error, "limit must be 1 to 1000"}
+  end
+
+  defp operation(:trace_calls, %{"exceptions_only" => flag}) when not is_boolean(flag),
+    do: {:error, "exceptions_only must be a boolean"}
+
   defp operation(mode, args) when mode in [:trace_calls, :profile_functions] do
     limit = Map.get(args, "limit", 20)
     name = args["module"]
@@ -317,7 +352,12 @@ defmodule CortexEx.MCP.Tools.Inspection do
              m != :_ and name in [inspect(m), Atom.to_string(m)]
            end),
          {:ok, target} <- target(mode, mod, args) do
-      kind = if mode == :trace_calls, do: :trace, else: :profile_functions
+      kind =
+        case mode do
+          :profile_functions -> :profile_functions
+          :trace_calls -> if args["exceptions_only"], do: :exceptions, else: :trace
+        end
+
       {:ok, {kind, target, limit}}
     else
       _ -> {:error, "Expected a loaded module, valid function scope and limit of 1 to 100"}

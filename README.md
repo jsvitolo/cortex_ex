@@ -129,10 +129,10 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `profile_functions`, `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
@@ -756,6 +756,34 @@ null when unavailable, when a call is still open (`complete: false`), or
 when the VM counted more calls than the collector observed. If the capture
 hits its limit, narrow the scope or increase the limit.
 
+To investigate mailbox growth or exceptions, run these intrusive inspections
+separately on OTP 27+.
+
+```jsonl
+{"name":"message_queues","arguments":{"pid":"#PID<0.123.0>","duration_ms":1000,"limit":500,"reason":"INC-53"}}
+{"name":"trace_calls","arguments":{"pid":"#PID<0.123.0>","module":"MyApp.Worker","function":"handle_call","arity":3,"exceptions_only":true,"reason":"INC-53"}}
+```
+
+`message_queues` traces arrivals at one local PID. It ranks up to ten senders
+by message count (default capture limit 500, range 1–1000). OTP may report
+an unknown sender, especially across nodes. Compare `messages_per_second`
+with `queue_delta`, the change in queue length between two snapshots.
+A consumer can keep up with a high arrival rate. If it exits before the
+last snapshot the delta is null.
+
+With `exceptions_only: true`, `trace_calls` reports offsets and the classes
+`error`, `exit` or `throw` escaping the selected function. The result limit
+counts exceptions. OTP exception tracing adds stack overhead and can prevent
+tail-call optimization. Avoid hot recursive functions.
+
+Both tools stop at 50 raw trace events within 10 ms (`rate_limit`) or
+1,000 raw events (`event_limit`) in addition to the requested limits.
+Exception tracing counts entries and normal returns toward these safeguards.
+The isolated worker can transiently receive message contents, return values
+and exception reasons from OTP. It discards them without including them in
+results or audit records. Large or rapid events can still exhaust the worker
+before it processes the stop condition.
+
 One inspection runs per node. Overlapping requests fail immediately.
 Sampling and tracing accept `duration_ms` from 50 to 3000 and default to
 500. Passive profiling, hot spots and deep diagnosis are available to all
@@ -764,7 +792,7 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `profile_functions`, `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
+Grant `can_intrusive` in the admin UI to allow `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
 `bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.
@@ -816,6 +844,102 @@ large or high-volume messages. Collection ends after 300 trace events, on
 target exit or at the deadline. Empty results can mean no matching calls.
 The tool depends on private OTP dispatch functions and refuses collection
 if required probes are missing.
+
+### Broadway consumer diagnostics
+
+CortexEx detects local [Broadway pipelines and Telemetry events](https://hexdocs.pm/broadway/Broadway.html)
+when the host application has Broadway and Telemetry available at startup.
+The integration is read-only and works independently of RabbitMQ. It keeps
+aggregate counts and duration samples without saving payloads, exceptions,
+producer options or context. Tested with Broadway 1.3.1.
+
+For optional broker correlation, configure RabbitMQ as below and map the
+registered pipeline name to an exact queue in that vhost in `runtime.exs`.
+
+```elixir
+config :cortex_ex, :broadway_queues, %{MyApp.OrdersPipeline => "orders"}
+```
+
+```jsonl
+{"name":"broadway","arguments":{}}
+{"name":"broadway_metrics","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"broadway_diagnose","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"history","arguments":{"pipeline":"MyApp.OrdersPipeline","limit":20}}
+```
+
+- `broadway` shows configured concurrency, observed process count, summed
+  memory in bytes and largest mailbox per stage. Standard atom names are
+  supported. Discovery tracks up to 20 pipelines, inspecting eight groups
+  per stage type and 32 workers per group. Check `partial` for incomplete
+  coverage, including custom process names. Use names exactly as returned.
+- `broadway_metrics` counts outcomes over the current second and previous
+  59 seconds, or since tracking began. Forwarded messages count as processor
+  work and enter pipeline throughput only at their final outcome. These are
+  application outcomes, not confirmation of broker delivery. Percentiles
+  use the latest 128 observations per stage key inside that window. Processor
+  times are per message and batch processor times cover a whole batch.
+- `broadway_diagnose` and `diagnose` flag failures, mailbox lengths of 100
+  or more, and p95 of at least 500 ms with five or more samples. After ten
+  seconds, a mapped queue with ready messages and a publish rate above the
+  local completion rate prompts investigation. Check other consumers and
+  nodes before attributing backlog to one pipeline.
+- The flight recorder includes pipeline summaries and new alert types.
+  Filter `history` by `pipeline` or `rabbitmq_queue` to see the matching
+  queue, pipeline metrics and HTTP p95. Adjacent windows may overlap.
+  A missing observation appears as null. Restarting a pipeline resets its
+  counters.
+
+### RabbitMQ queue diagnostics
+
+Optional, read-only integration with the [RabbitMQ management HTTP API](https://www.rabbitmq.com/docs/http-api-reference).
+Enable the management plugin and use a dedicated monitoring account with
+visibility into the configured virtual host and node alarms. Every CortexEx
+member can see sampled queue names and aggregate metrics. Omit this configuration
+to disable polling. Add to the host application's `runtime.exs` before startup.
+
+```elixir
+config :cortex_ex, :rabbitmq,
+  url: System.fetch_env!("RABBITMQ_MANAGEMENT_URL"),
+  username: System.fetch_env!("RABBITMQ_MONITOR_USER"),
+  password: System.fetch_env!("RABBITMQ_MONITOR_PASSWORD"),
+  vhost: "/",
+  dead_letter_queues: ["orders.failed"]
+```
+
+Use an HTTPS origin with a trusted certificate, without credentials or a path.
+Plain HTTP is accepted only for loopback, e.g. `http://127.0.0.1:15672`.
+The collector issues GET requests only and refuses redirects. It never reads
+message payloads, acknowledges deliveries or modifies queues.
+
+```jsonl
+{"name":"rabbitmq_queues","arguments":{}}
+{"name":"rabbitmq_diagnose","arguments":{"queue":"orders"}}
+{"name":"history","arguments":{"rabbitmq_queue":"orders","limit":30}}
+```
+
+Both RabbitMQ tools accept an optional exact `queue` filter on the cached
+sample. One background collector per configured BEAM node polls the first
+100 queues by name in one vhost and node alarms, then waits 10 seconds.
+The vhost names `.`, `..` and `detailed` are reserved by the integration.
+Check `total`, `truncated`, `sampled_at` and `status`. Missing measurements are
+null. Partial coverage can mean missing counters, inaccessible alarms or a
+truncated page. An empty match only means the queue was absent from the
+sample. Samples older than 20 seconds are unavailable.
+
+`diagnose` includes the broker summary and ranked findings. Check ready
+messages with no consumers, disk or memory alarms, 100+ unacknowledged
+messages, publish rate above delivery with a backlog, redeliveries at 20%
+or more of deliveries, or zero acknowledgement rate with work pending
+and consumers present. These are investigation signals. Use exact
+`dead_letter_queues` names to flag queued dead letters separately from
+missing consumers. `deliver_rate` includes basic.get. Rates are per second
+and memory is in bytes.
+
+Start the flight recorder to retain data. `snapshot` includes queue metrics,
+`history` includes changes for matching queues across the window, and
+`history.rabbitmq_queue` retains gaps and HTTP p95 alongside queue samples.
+Repeated `sampled_at` values mean snapshots reused the same broker reading.
+`wait_for_problem` includes new RabbitMQ alert types.
 
 ### PostgreSQL diagnostics
 

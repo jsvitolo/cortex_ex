@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -168,6 +168,43 @@ end</pre>
 <li>Em <code>functions</code>, compare contagens, tempo próprio em microssegundos e palavras alocadas na VM. Uma chamada aninhada rastreada tem custo separado. Funções fora do escopo entram no custo de quem as chamou.</li>
 <li>Consulte <code>capabilities</code> para verificar o suporte da VM. Métricas nulas podem indicar falta de suporte, chamadas ainda abertas (<code>complete: false</code>) ou divergência entre os contadores e os eventos recebidos. Se atingir o limite, restrinja o escopo ou aumente o limite.</li>
 </ul>
+</section>
+<section id="rabbitmq">
+<h2>Por que a fila do RabbitMQ está crescendo?</h2>
+<p>Habilite o plugin de gerenciamento e configure uma conta de monitoramento com acesso ao vhost e aos alarmes dos nós. Inclua este trecho no <code>runtime.exs</code> da aplicação e reinicie. Use a origem HTTPS sem caminho ou credenciais. HTTP só é aceito em loopback. Sem configuração, a coleta fica desativada.</p>
+<pre><code>config :cortex_ex, :rabbitmq,
+  url: System.fetch_env!("RABBITMQ_MANAGEMENT_URL"),
+  username: System.fetch_env!("RABBITMQ_MONITOR_USER"),
+  password: System.fetch_env!("RABBITMQ_MONITOR_PASSWORD"),
+  vhost: "/",
+  dead_letter_queues: ["orders.failed"]</code></pre>
+<p>Todos os membros podem consultar nomes e métricas agregadas. A integração usa apenas GET e não lê o conteúdo das mensagens.</p>
+<pre><code>{"name":"rabbitmq_queues","arguments":{}}
+{"name":"rabbitmq_diagnose","arguments":{"queue":"orders"}}
+{"name":"history","arguments":{"rabbitmq_queue":"orders","limit":30}}</code></pre>
+<ol>
+<li>Compare <code>messages_ready</code> e <code>consumers</code>. Se há mensagens prontas e nenhum consumidor, verifique os workers. Declare as filas de mensagens mortas pelo nome exato para receber um alerta específico.</li>
+<li>Compare <code>publish_rate</code> com <code>deliver_rate</code>. Se a publicação supera a entrega, veja se o acúmulo persiste. Confira as mensagens sem confirmação, a taxa de confirmações e as reentregas antes de aumentar a concorrência.</li>
+<li>Use <code>rabbitmq_diagnose</code> para consultar alertas de disco e memória do broker e os achados por fila. O <code>diagnose</code> geral também considera esses sinais.</li>
+<li>Com o Flight Recorder ativo, consulte <code>history</code> com <code>rabbitmq_queue</code> para comparar a fila com a latência HTTP p95. A comparação entre snapshots usa o vhost e o nome da fila. Valores nulos representam medições ausentes.</li>
+</ol>
+<aside>O coletor espera 10 segundos entre consultas e observa as primeiras 100 filas por nome de um vhost. Confira <code>truncated</code> e <code>status</code> antes de concluir que uma fila sumiu. O filtro atua sobre a amostra. Confira <code>sampled_at</code> para reconhecer leituras repetidas. Após 20 segundos sem atualização, a amostra fica indisponível.</aside>
+</section>
+<section id="broadway">
+<h2>Em qual etapa do Broadway as mensagens demoram?</h2>
+<p>Com Broadway e Telemetry disponíveis na inicialização, o CortexEx monitora os pipelines locais sem registrar mensagens, motivos de falha ou credenciais. A coleta funciona sem o RabbitMQ. Para correlacionar com o broker, configure a integração acima e mapeie o nome registrado do pipeline para a fila no mesmo vhost.</p>
+<pre><code>config :cortex_ex, :broadway_queues, %{MyApp.OrdersPipeline => "orders"}</code></pre>
+<pre><code>{"name":"broadway","arguments":{}}
+{"name":"broadway_metrics","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"broadway_diagnose","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"history","arguments":{"pipeline":"MyApp.OrdersPipeline","limit":20}}</code></pre>
+<ol>
+<li>Use <code>broadway</code> para descobrir o nome exato, a concorrência, a memória observada e a maior mailbox de cada estágio. A coleta acompanha até 20 pipelines com nomes em átomos. A inspeção cobre até oito grupos por tipo e 32 processos por grupo. Nomes personalizados ou limites atingidos podem produzir cobertura parcial.</li>
+<li>Compare sucessos e falhas em <code>broadway_metrics</code>. A janela inclui o segundo atual e os 59 anteriores, limitada ao tempo desde o início da coleta. Uma mensagem encaminhada ao batcher entra no total do pipeline só no resultado final. O reinício do pipeline zera os contadores.</li>
+<li>Os percentis p50, p95 e p99 usam até 128 observações recentes por etapa e chave dentro da janela. O processor mede uma mensagem e o batch processor mede um lote inteiro.</li>
+<li><code>broadway_diagnose</code> e <code>diagnose</code> sinalizam falhas, mailboxes a partir de 100 mensagens e p95 de pelo menos 500 ms com cinco ou mais amostras. Após dez segundos, uma fila com mensagens prontas e publicação acima das conclusões locais gera um alerta. Verifique os demais consumidores antes de atribuir o acúmulo a esse pipeline.</li>
+<li>Com o Flight Recorder ativo, filtre <code>history</code> por pipeline ou por fila. Compare os dados do consumidor, a profundidade da fila e o p95 HTTP. Janelas consecutivas podem se sobrepor.</li>
+</ol>
 </section>
 <section id="schedulers">
 <h2>Onde os schedulers gastam tempo?</h2>
@@ -357,16 +394,17 @@ end</pre>
 <section id="remetentes">
 <h2>Como descobrir quem envia as mensagens</h2>
 <p><strong>Disponível hoje.</strong> Use <code>evidence.current_function</code> e, quando existir, <code>evidence.location</code> para localizar o consumidor. Procure no código quem chama a API desse processo e confira os pontos de envio, como <code>GenServer.cast/2</code>. Um log emitido pelo consumidor identifica quem registrou o evento. Ele não identifica quem enviou a mensagem.</p>
-<h3>Proposta de implementação com tracing</h3>
-<aside><strong>Recurso pendente.</strong> O rastreamento de remetentes ainda está em estudo. Hoje qualquer membro pode usar <code>deep: true</code> com um PID local para acrescentar um perfil passivo. O <a href="melhorias-diagnose.md">GC forçado</a> requer uma chamada separada a <code>force_gc</code>.</aside>
-<ol>
-<li><strong>Selecionar o alvo.</strong> Começar com uma coleta comum. Escolher o PID local com fila crescente e verificar se ainda está ativo. Delimitar os produtores candidatos antes de iniciar a captura.</li>
-<li><strong>Autorizar e auditar.</strong> Para ativar tracing, verificar no servidor a permissão <code>can_intrusive</code> e exigir um <code>reason</code>. Registrar o ator, o motivo, o alvo e as verificações solicitadas. Registrar também as tentativas negadas.</li>
-<li><strong>Medir os envios.</strong> Observar eventos de envio nos produtores selecionados, filtrando pelo destino. Contar por PID de origem sem persistir conteúdo de mensagens. Se a captura cobrir apenas parte dos produtores, indicar essa limitação.</li>
-<li><strong>Encerrar a captura.</strong> Definir limites de duração e de eventos. Desligar apenas a sessão criada pela investigação ao atingir um limite, em caso de erro ou se o cliente desconectar. Registrar a duração real e o motivo do encerramento.</li>
-<li><strong>Validar o resultado.</strong> Em teste, usar dois produtores conhecidos e um destino de controle. Conferir as contagens por origem, a exclusão de outros destinos e a limpeza da sessão. Verificar que a falta de permissão ou de motivo impede a captura.</li>
-</ol>
-<p>Apresente separadamente os envios observados por segundo e o crescimento líquido da fila. Se o processo recebe 300 mensagens e consome 250 em um segundo, a fila cresce 50. O maior remetente pode estar operando normalmente enquanto o consumidor ficou mais lento.</p>
+<h3>Rastrear remetentes e exceções</h3>
+<p>Escolha o PID local indicado por <code>long_mailbox</code> ou pelo crescimento da fila. As duas coletas exigem OTP 27 ou superior, acesso intrusivo e justificativa. Execute uma por vez. A janela padrão é de 500 ms e aceita de 50 a 3.000 ms.</p>
+<pre><code>{"name":"message_queues","arguments":{"pid":"#PID&lt;0.123.0&gt;","duration_ms":1000,"limit":500,"reason":"INC-53"}}
+{"name":"trace_calls","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","function":"handle_call","arity":3,"exceptions_only":true,"reason":"INC-53"}}</code></pre>
+<ul>
+<li><code>message_queues</code> observa chegadas no destino escolhido. <code>top_senders</code> mostra até dez origens por quantidade de mensagens. O padrão é coletar até 500 mensagens, com limite de 1 a 1.000. O OTP pode informar uma origem desconhecida, especialmente entre nós.</li>
+<li>Compare <code>messages_per_second</code> com <code>queue_delta</code>, a diferença entre os tamanhos final e inicial da fila. Se o processo sair antes da última leitura, a diferença fica nula. Uma taxa alta com fila estável pode indicar que o consumidor acompanha a demanda.</li>
+<li><code>trace_calls</code> com <code>exceptions_only</code> mostra o instante relativo e a classe das exceções que saíram da função. O limite padrão é de 20 exceções e aceita de 1 a 100. Evite funções recursivas de alta frequência, pois o tracing de exceções pode impedir a otimização de chamadas de cauda.</li>
+<li>Consulte <code>stop</code>. A captura para com <code>rate_limit</code> ao observar 50 eventos em 10 ms ou com <code>event_limit</code> ao atingir 1.000 eventos brutos. Entradas e retornos normais também contam para a proteção do modo de exceções.</li>
+</ul>
+<aside>O OTP pode enviar conteúdo das mensagens, retornos e motivos de exceções ao coletor isolado. Ele descarta esses dados sem incluí-los no relatório ou na auditoria. Eventos muito grandes ou frequentes podem interromper a coleta antes que o limite seja processado.</aside>
 </section>
 </main>
 <footer><a href="#inicio">Voltar ao início</a> · Implementação em <a href="../lib/cortex_ex/diagnostics.ex">diagnostics.ex</a>, <a href="../lib/cortex_ex/diagnostics/conclusions.ex">diagnostics/conclusions.ex</a> e <a href="../lib/cortex_ex/mcp/tools/diagnose.ex">diagnose.ex</a></footer>
