@@ -71,7 +71,7 @@ defmodule CortexEx.MCP.Tools.Runtime do
         access: :read,
         description: """
         Lists all ETS tables in the system with metadata:
-        name, type, size (number of objects), memory (words), owner PID, and protection level.
+        id, name, type, size (number of objects), memory (words), owner PID, and protection level. Use id for ets_table or ets_analysis.
         """,
         inputSchema: %{type: "object", properties: %{}},
         callback: &ets_tables/1
@@ -404,11 +404,9 @@ defmodule CortexEx.MCP.Tools.Runtime do
 
   def ets_tables(_args) do
     tables =
-      :ets.all()
-      |> Enum.map(fn table ->
-        info = :ets.info(table)
-
+      for table <- :ets.all(), info = :ets.info(table), is_list(info) do
         %{
+          id: inspect(info[:id]),
           name: format_ets_name(table),
           type: to_string(info[:type]),
           size: info[:size],
@@ -417,10 +415,9 @@ defmodule CortexEx.MCP.Tools.Runtime do
           protection: to_string(info[:protection]),
           named_table: info[:named_table]
         }
-      end)
-      |> Enum.sort_by(& &1.name)
+      end
 
-    {:ok, Jason.encode!(tables, pretty: true)}
+    {:ok, Jason.encode!(Enum.sort_by(tables, & &1.name), pretty: true)}
   rescue
     e -> {:error, "ets_tables failed: #{Exception.message(e)}"}
   end

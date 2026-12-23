@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -335,6 +335,17 @@ end</pre>
 <p>Uma fatia de 1 KiB pode manter um binário de vários MiB em memória. A ferramenta observa a alocação subjacente, sem ler o conteúdo ou medir a fatia. Verifique onde o código armazena a referência antes de avaliar <code>:binary.copy/1</code>.</p>
 <aside>O campo <code>unique_bytes</code> conta cada alocação observada uma vez. Os valores por processo podem se sobrepor. O compartilhamento é uma estimativa. A coleta automática do gravador registra apenas os totais da VM e os rankings, sem varrer referências.</aside>
 </section>
+<section id="ets">
+<h2>Como investigar uma tabela ETS grande</h2>
+<p>Localize a tabela em <code>ets_tables</code>. Use o nome registrado ou copie o <code>id</code> para consultar a mesma tabela no mesmo nó. Para tabelas sem nome, use o identificador.</p>
+<pre><code>{"name":"ets_table","arguments":{"table":"session_cache"}}
+{"name":"ets_analysis","arguments":{"table":"session_cache","limit":100}}</code></pre>
+<p>Com <code>read</code>, <code>ets_table</code> mostra dono, herdeiro, proteção, posição da chave, compressão e memória alocada. A média por objeto inclui a estrutura da tabela. Tabelas privadas permitem apenas essa consulta de metadados.</p>
+<p>Com <code>read_data</code>, <code>ets_analysis</code> estima o tamanho externo e o espaço no heap sem compartilhamento. Compare a média, p50, p95 e máximo com os dez maiores registros da amostra em <code>largest</code>. Para saber a alocação da tabela, use <code>table.memory_bytes</code>.</p>
+<p>Em <code>bag</code> e <code>duplicate_bag</code>, confira as frequências em <code>bag.top_keys</code>. A resposta omite valores e esconde chaves por padrão. Use <code>include_keys: true</code> apenas se for seguro expor chaves simples. Chaves complexas ou longas permanecem ocultas.</p>
+<p>Confira <code>coverage.stop</code> e <code>coverage.sampled</code>. A leitura segue a ordem da tabela e pode concentrar registros da mesma chave. Escritas simultâneas podem alterar o resultado. Cada nó aceita uma análise por vez, com 200 registros por padrão (1 a 1.000), 250 ms de coleta e 1 MiB de tamanho externo estimado. Um registro precisa ser lido antes da medição. A proteção de heap ou o prazo de 350 ms pode interromper a análise.</p>
+</section>
+
 <section id="limiares">
 <h2>Quando um sinal vira alerta</h2>
 <p>Os limiares são inclusivos. Para a fila de execução, divida <code>run_queue</code> por <code>schedulers_online</code>. Com quatro schedulers online, por exemplo, o alerta começa em 8 e o nível crítico em 32.</p>
@@ -368,7 +379,7 @@ end</pre>
 <dt><code>supervisor_restarts</code></dt>
 <dd>Os filhos do supervisor estão caindo. A ferramenta percorre as árvores de supervisão das aplicações (até 1.000 supervisores em 300 ms, pulando os que têm mais de 10.000 filhos) e conta os reinícios dentro do período de cada um. Com o padrão do Elixir (3 reinícios em 5 s), o alerta começa em 2 reinícios e o nível crítico em 3: mais um reinício nesse período faz o supervisor desistir. Procure a causa com <code>get_errors</code> e <code>get_logs</code>.</dd>
 <dt><code>large_ets_table</code></dt>
-<dd>Nome da tabela, dono, número de linhas e memória, e <code>size_delta</code> entre as coletas no modo padrão. O conteúdo da tabela nunca é lido. Verifique se as entradas são apagadas em algum momento.</dd>
+<dd>Nome da tabela, dono, número de linhas e memória, e <code>size_delta</code> entre as coletas no modo padrão. O conteúdo da tabela nunca é lido. Verifique se as entradas são apagadas em algum momento. Consulte o <a href="#ets">guia de análise ETS</a>.</dd>
 <dt><code>waited_on</code></dt>
 <dd>Muitos processos estão parados em <code>GenServer.call</code> para o mesmo processo. A ferramenta descobre o destino pelo monitor que a chamada cria; quem monitora mais de um processo fica de fora, para não arriscar um palpite. <code>waiting_in_both_samples</code> conta os que já esperavam na primeira coleta.</dd>
 <dt><code>call_deadlock</code></dt>

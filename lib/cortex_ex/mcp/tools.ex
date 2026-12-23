@@ -18,6 +18,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Logs,
     CortexEx.MCP.Tools.Requests,
     CortexEx.MCP.Tools.Runtime,
+    CortexEx.MCP.Tools.Ets,
     CortexEx.MCP.Tools.Sockets,
     CortexEx.MCP.Tools.Diagnose,
     RunCheck,
