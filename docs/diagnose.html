@@ -382,16 +382,17 @@ end</pre>
 <section id="remetentes">
 <h2>Como descobrir quem envia as mensagens</h2>
 <p><strong>Disponível hoje.</strong> Use <code>evidence.current_function</code> e, quando existir, <code>evidence.location</code> para localizar o consumidor. Procure no código quem chama a API desse processo e confira os pontos de envio, como <code>GenServer.cast/2</code>. Um log emitido pelo consumidor identifica quem registrou o evento. Ele não identifica quem enviou a mensagem.</p>
-<h3>Proposta de implementação com tracing</h3>
-<aside><strong>Recurso pendente.</strong> O rastreamento de remetentes ainda está em estudo. Hoje qualquer membro pode usar <code>deep: true</code> com um PID local para acrescentar um perfil passivo. O <a href="melhorias-diagnose.md">GC forçado</a> requer uma chamada separada a <code>force_gc</code>.</aside>
-<ol>
-<li><strong>Selecionar o alvo.</strong> Começar com uma coleta comum. Escolher o PID local com fila crescente e verificar se ainda está ativo. Delimitar os produtores candidatos antes de iniciar a captura.</li>
-<li><strong>Autorizar e auditar.</strong> Para ativar tracing, verificar no servidor a permissão <code>can_intrusive</code> e exigir um <code>reason</code>. Registrar o ator, o motivo, o alvo e as verificações solicitadas. Registrar também as tentativas negadas.</li>
-<li><strong>Medir os envios.</strong> Observar eventos de envio nos produtores selecionados, filtrando pelo destino. Contar por PID de origem sem persistir conteúdo de mensagens. Se a captura cobrir apenas parte dos produtores, indicar essa limitação.</li>
-<li><strong>Encerrar a captura.</strong> Definir limites de duração e de eventos. Desligar apenas a sessão criada pela investigação ao atingir um limite, em caso de erro ou se o cliente desconectar. Registrar a duração real e o motivo do encerramento.</li>
-<li><strong>Validar o resultado.</strong> Em teste, usar dois produtores conhecidos e um destino de controle. Conferir as contagens por origem, a exclusão de outros destinos e a limpeza da sessão. Verificar que a falta de permissão ou de motivo impede a captura.</li>
-</ol>
-<p>Apresente separadamente os envios observados por segundo e o crescimento líquido da fila. Se o processo recebe 300 mensagens e consome 250 em um segundo, a fila cresce 50. O maior remetente pode estar operando normalmente enquanto o consumidor ficou mais lento.</p>
+<h3>Rastrear remetentes e exceções</h3>
+<p>Escolha o PID local indicado por <code>long_mailbox</code> ou pelo crescimento da fila. As duas coletas exigem OTP 27 ou superior, acesso intrusivo e justificativa. Execute uma por vez. A janela padrão é de 500 ms e aceita de 50 a 3.000 ms.</p>
+<pre><code>{"name":"message_queues","arguments":{"pid":"#PID&lt;0.123.0&gt;","duration_ms":1000,"limit":500,"reason":"INC-53"}}
+{"name":"trace_calls","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","function":"handle_call","arity":3,"exceptions_only":true,"reason":"INC-53"}}</code></pre>
+<ul>
+<li><code>message_queues</code> observa chegadas no destino escolhido. <code>top_senders</code> mostra até dez origens por quantidade de mensagens. O padrão é coletar até 500 mensagens, com limite de 1 a 1.000. O OTP pode informar uma origem desconhecida, especialmente entre nós.</li>
+<li>Compare <code>messages_per_second</code> com <code>queue_delta</code>, a diferença entre os tamanhos final e inicial da fila. Se o processo sair antes da última leitura, a diferença fica nula. Uma taxa alta com fila estável pode indicar que o consumidor acompanha a demanda.</li>
+<li><code>trace_calls</code> com <code>exceptions_only</code> mostra o instante relativo e a classe das exceções que saíram da função. O limite padrão é de 20 exceções e aceita de 1 a 100. Evite funções recursivas de alta frequência, pois o tracing de exceções pode impedir a otimização de chamadas de cauda.</li>
+<li>Consulte <code>stop</code>. A captura para com <code>rate_limit</code> ao observar 50 eventos em 10 ms ou com <code>event_limit</code> ao atingir 1.000 eventos brutos. Entradas e retornos normais também contam para a proteção do modo de exceções.</li>
+</ul>
+<aside>O OTP pode enviar conteúdo das mensagens, retornos e motivos de exceções ao coletor isolado. Ele descarta esses dados sem incluí-los no relatório ou na auditoria. Eventos muito grandes ou frequentes podem interromper a coleta antes que o limite seja processado.</aside>
 </section>
 </main>
 <footer><a href="#inicio">Voltar ao início</a> · Implementação em <a href="../lib/cortex_ex/diagnostics.ex">diagnostics.ex</a>, <a href="../lib/cortex_ex/diagnostics/conclusions.ex">diagnostics/conclusions.ex</a> e <a href="../lib/cortex_ex/mcp/tools/diagnose.ex">diagnose.ex</a></footer>

@@ -132,7 +132,7 @@ a permission level. The five access levels are listed below.
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
-| `:intrusive` | `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:intrusive` | `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
@@ -733,6 +733,34 @@ without arguments or return values. It stops at the event limit (1–100,
 default 20), on target exit or at the deadline. Choose low-volume functions.
 A busy function can generate events faster than the tracer can consume them.
 
+To investigate mailbox growth or exceptions, run these intrusive inspections
+separately on OTP 27+.
+
+```jsonl
+{"name":"message_queues","arguments":{"pid":"#PID<0.123.0>","duration_ms":1000,"limit":500,"reason":"INC-53"}}
+{"name":"trace_calls","arguments":{"pid":"#PID<0.123.0>","module":"MyApp.Worker","function":"handle_call","arity":3,"exceptions_only":true,"reason":"INC-53"}}
+```
+
+`message_queues` traces arrivals at one local PID. It ranks up to ten senders
+by message count (default capture limit 500, range 1–1000). OTP may report
+an unknown sender, especially across nodes. Compare `messages_per_second`
+with `queue_delta`, the change in queue length between two snapshots.
+A consumer can keep up with a high arrival rate. If it exits before the
+last snapshot the delta is null.
+
+With `exceptions_only: true`, `trace_calls` reports offsets and the classes
+`error`, `exit` or `throw` escaping the selected function. The result limit
+counts exceptions. OTP exception tracing adds stack overhead and can prevent
+tail-call optimization. Avoid hot recursive functions.
+
+Both tools stop at 50 raw trace events within 10 ms (`rate_limit`) or
+1,000 raw events (`event_limit`) in addition to the requested limits.
+Exception tracing counts entries and normal returns toward these safeguards.
+The isolated worker can transiently receive message contents, return values
+and exception reasons from OTP. It discards them without including them in
+results or audit records. Large or rapid events can still exhaust the worker
+before it processes the stop condition.
+
 One inspection runs per node. Overlapping requests fail immediately.
 Sampling and tracing accept `duration_ms` from 50 to 3000 and default to
 500. Passive profiling, hot spots and deep diagnosis are available to all
@@ -741,7 +769,7 @@ or requesting a collection. A reason is optional for passive sampling.
 
 ### Intrusive operations
 
-Grant `can_intrusive` in the admin UI to allow `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
+Grant `can_intrusive` in the admin UI to allow `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`,
 `bandit_watch`, `telemetry_handlers_watch` and `force_gc`. Each requires a reason of 1–256 characters. Use an incident
 ID and omit secrets. MCP inspection audits record the actor, operation,
 access level, reason when supplied, and outcome, including denials.
