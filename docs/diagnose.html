@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -156,6 +156,18 @@ end</pre>
 <pre><code>{"name":"break_glass","arguments":{"action":"timeline"}}
 {"name":"break_glass","arguments":{"action":"revoke","grant_id":42}}</code></pre>
 <p>Substitua 42 pelo identificador da concessão. A expiração e a revogação impedem novos usos, preservam permissões permanentes e não interrompem operações já iniciadas. Se o armazenamento não confirmar a permissão ou não conseguir registrar o uso, a autorização temporária é negada.</p>
+</section>
+<section id="profile">
+<h2>Quanto custa uma função?</h2>
+<p>Comece com <code>profile</code> para amostrar um PID sem ativar tracing. Para medir chamadas, use <code>profile_functions</code> no OTP 27 ou superior, com acesso intrusivo e justificativa. Escolha um PID local e um módulo carregado. Para restringir a coleta, informe a função e a aridade juntas.</p>
+<pre><code>{"name":"profile_functions","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","duration_ms":500,"reason":"INC-52"}}
+{"name":"profile_functions","arguments":{"pid":"#PID&lt;0.123.0&gt;","module":"MyApp.Worker","function":"handle_call","arity":3,"limit":50,"reason":"INC-52"}}</code></pre>
+<p>A janela padrão é de 500 ms (50 a 3.000 ms). O limite padrão é de 20 chamadas (1 a 100). A sessão isolada termina ao atingir o limite, encerrar a janela ou sair o processo. Argumentos e valores de retorno ficam fora da coleta.</p>
+<ul>
+<li>Em <code>call_tree</code>, siga <code>parent_id</code> até o <code>id</code> da chamada que contém a atual. Uma raiz tem <code>parent_id</code> nulo. A árvore é uma reconstrução. O OTP pode agrupar retornos em chamadas de cauda e exceções.</li>
+<li>Em <code>functions</code>, compare contagens, tempo próprio em microssegundos e palavras alocadas na VM. Uma chamada aninhada rastreada tem custo separado. Funções fora do escopo entram no custo de quem as chamou.</li>
+<li>Consulte <code>capabilities</code> para verificar o suporte da VM. Métricas nulas podem indicar falta de suporte, chamadas ainda abertas (<code>complete: false</code>) ou divergência entre os contadores e os eventos recebidos. Se atingir o limite, restrinja o escopo ou aumente o limite.</li>
+</ul>
 </section>
 <section id="rabbitmq">
 <h2>Por que a fila do RabbitMQ está crescendo?</h2>

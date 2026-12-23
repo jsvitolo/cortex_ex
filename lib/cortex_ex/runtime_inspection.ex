@@ -17,6 +17,15 @@ defmodule CortexEx.RuntimeInspection do
               {__MODULE__, self()},
               fn ->
                 case operation do
+                  {:profile_functions, target, limit} ->
+                    CortexEx.RuntimeInspection.FunctionProfile.run(
+                      pid,
+                      target,
+                      duration,
+                      limit,
+                      parent
+                    )
+
                   :scheduler_time ->
                     CortexEx.RuntimeInspection.Schedulers.measure(duration, parent)
 

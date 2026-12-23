@@ -44,7 +44,7 @@ defmodule CortexEx.RuntimeInspectionTest do
   test "only active operations require intrusive access, even for writers", %{args: args} do
     for perms <- [@reader, @writer],
         name <-
-          ~w(trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch trace_port scheduler_time long_schedules message_queues) do
+          ~w(profile_functions trace_calls call_latency force_gc telemetry_handlers_watch bandit_watch trace_port scheduler_time long_schedules message_queues) do
       refute Enum.any?(Tools.list_for(perms), &(&1.name == name))
       assert {:error, {:forbidden, :intrusive}} = Tools.call(name, args, perms)
 
@@ -88,12 +88,17 @@ defmodule CortexEx.RuntimeInspectionTest do
       assert {:error, _} = Tools.call("call_latency", Map.merge(args, changes))
     end
 
+    assert {:error, "Unexpected parameter"} =
+             Tools.call("profile_functions", Map.put(trace, "exceptions_only", true))
+
     for changes <- [%{"module" => "_"}, %{"function" => "_"}, %{"arity" => -1}, %{"limit" => 101}] do
       assert {:error, _} = Tools.call("trace_calls", Map.merge(trace, changes))
+      assert {:error, _} = Tools.call("profile_functions", Map.merge(trace, changes))
     end
 
     for {tool, input} <- [
           {"trace_calls", trace},
+          {"profile_functions", trace},
           {"message_queues", args},
           {"call_latency", args},
           {"force_gc", Map.take(args, ["pid"])}
@@ -245,6 +250,8 @@ defmodule CortexEx.RuntimeInspectionTest do
     end
 
     gc = Map.delete(args, "duration_ms")
+    functions = Map.put(args, "module", inspect(Worker))
+    assert request.("profile_functions", functions)["result"]["isError"]
 
     watch = %{
       "event" => ["phoenix", "endpoint", "stop"],
@@ -284,7 +291,11 @@ defmodule CortexEx.RuntimeInspectionTest do
     refute request.("scheduler_time", window)["result"]["isError"]
 
     if Code.ensure_loaded?(:trace) do
-      for {name, input} <- [{"message_queues", args}, {"trace_calls", exceptions}] do
+      for {name, input} <- [
+            {"profile_functions", functions},
+            {"message_queues", args},
+            {"trace_calls", exceptions}
+          ] do
         refute request.(name, input)["result"]["isError"]
         Audit.flush()
         entries = Enum.filter(Memory.audits(), &(&1[:tool_name] == name))
