@@ -129,8 +129,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -385,6 +385,38 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Inspecting ETS tables
+
+Start with `ets_tables`. Pass a registered name or the returned `id` (required
+for unnamed tables) on the same node.
+
+```json
+{"name":"ets_table","arguments":{"table":"session_cache"}}
+```
+
+`ets_table` requires `:read` and reports owner, heir, protection, key position,
+compression, object count and allocated bytes including table overhead.
+Private tables support metadata only.
+
+```json
+{"name":"ets_analysis","arguments":{"table":"session_cache","limit":100}}
+```
+
+`ets_analysis` requires `:read_data`. It samples in traversal order, so a
+partial sample may be biased. Check `coverage.stop`, `sampled`, `initial_size`
+and `final_size` before interpreting the results. Concurrent writes can affect
+even a complete scan. The default is 200 objects (1–1,000), with a 250 ms
+scan budget and 1 MiB of estimated external sizes. A single object must be
+read before its size is known. A worker heap guard and a 350 ms timeout
+can abort the analysis. Only one scan runs per node at a time.
+
+The report gives mean, max, p50 and p95 for external term size estimates
+(`external_bytes`) and unshared heap footprints (`flat_heap_bytes`). Use
+`table.memory_bytes` for ETS allocation. `largest` ranks up to ten sampled
+objects by external size. Bags also report distinct keys and the ten highest
+sample frequencies. Row values are never returned. Set `include_keys: true`
+only when short scalar keys are safe to disclose.
 
 ### Scheduler time and long executions
 
