@@ -181,6 +181,47 @@ defmodule MyApp.Repo.Migrations.AddCortexEx do
 end
 ```
 
+#### Migration versions
+
+Generate a migration in the host project with `mix ecto.gen.migration add_cortex_ex`,
+use the callbacks above and run `mix ecto.migrate`. For upgrades, generate a
+new host migration instead of editing an applied file. Use Ecto's normal
+migration lock and DDL transaction. CortexEx runs no migrations at boot.
+
+```elixir
+CortexEx.Migration.current_version()                         # library version, currently 4
+CortexEx.Migration.migrated_version(repo: MyApp.Repo)         # installed PostgreSQL version
+CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")
+```
+
+**API change:** `migrated_version/0` now reads the database. Use
+`current_version/0` for the old database-independent result. Inside a host
+migration the active Ecto repo and prefix are used. Elsewhere pass a running
+repo or configure `:cortex_ex, :repo`. The prefix defaults to the repo's
+`:migration_default_prefix` or PostgreSQL's current schema. Create the schema
+first and use the same prefix for both callbacks. An empty schema returns 0.
+
+| Installed | Call | Result |
+|---|---|---|
+| 2 | `up(version: 4)` | Apply v3 and v4 |
+| 4 | `up(version: 4)` | No change |
+| 4 | `down(version: 4)` | Drop grants and leave v3 |
+| 3 | `down(version: 4)` | No change |
+| 3 | `down(version: 2)` | Remove both permission columns and leave v1 |
+
+**Both bounds are inclusive.** To undo a multi-version upgrade, pass the
+first version applied. Calling `down()` drops all CortexEx tables and data.
+
+On PostgreSQL, the engine checks the expected tables and columns and stores
+`cortex_ex:version=N` on the first line of the `cortex_ex_users` table comment.
+Existing comment text is retained below it. The migration role must be able
+to alter and comment on the table. Legacy v1–v4 schemas are detected without
+writes. The next actual schema change records the marker. An existing v4
+installation needs no migration just for this release. Inconsistent markers,
+missing required columns and unsupported versions stop migration. This check
+does not validate every index, constraint or column type. Other Ecto adapters
+keep their previous migration behavior without installed-version detection.
+
 #### 3. Admin UI
 
 ```elixir

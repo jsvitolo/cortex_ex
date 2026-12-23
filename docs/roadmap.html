@@ -104,7 +104,7 @@ footer{padding:30px 0;font-size:14px}
 <rect width="210" height="300" fill="url(#fade)"/><circle cx="397" cy="122" r="6" fill="#a1ffdb" stroke="#211e49" stroke-width="2"/></svg>
 <small>Plano técnico &nbsp; / &nbsp; 22 dez 2026</small>
 <h1>Roadmap de diagnóstico</h1>
-<p>10 entregas principais, 19 melhorias e 10 integrações opcionais para investigar lentidão, consumo de recursos e falhas em aplicações Elixir.</p>
+<p>10 entregas principais, 20 melhorias e 10 integrações opcionais para investigar lentidão, consumo de recursos e falhas em aplicações Elixir.</p>
 <a href="#call_latency">Próxima proposta &nbsp; · &nbsp; Latência de GenServers →</a>
 </div>
 <div class="base"><b>✓ Disponível na main</b> &nbsp; <code>7244d7f</code> &nbsp; Diagnóstico local, Flight Recorder com histórico de pools, Postgrex via Ecto, tracing isolado e perfil por PID. <a href="diagnose.html">Guia do diagnose</a></div>
@@ -115,7 +115,7 @@ footer{padding:30px 0;font-size:14px}
 <label>Prioridade<select id="priority"><option value="">Todas</option><option>Alta</option><option>Média</option><option>Opcional</option></select></label>
 <button id="reset">Limpar filtros</button>
 </div>
-<div class="bar"><span id="total" role="status">39 propostas</span><div class="actions"><button id="expand">Expandir todas</button><button id="print">Imprimir / PDF</button></div></div>
+<div class="bar"><span id="total" role="status">40 propostas</span><div class="actions"><button id="expand">Expandir todas</button><button id="print">Imprimir / PDF</button></div></div>
 </section>
 <section class="group" id="plano">
 <h2>Plano principal</h2><p class="intro">A ordem sugere uma sequência de entrega, sem datas ou responsáveis definidos. A prioridade indica o impacto esperado. Os nomes e parâmetros são propostas para discussão.</p>
@@ -444,6 +444,19 @@ footer{padding:30px 0;font-size:14px}
 <div><b>Dependências e cuidados</b><p>Gravar lotes em segundo plano com fila limitada e contabilizar descartes. Remover dados sensíveis antes da gravação, definir retenção por categoria e excluir registros expirados automaticamente.</p></div>
 <div><b>Como validar</b><p>Reiniciar um nó e comparar amostras salvas antes e depois do deploy. Simular indisponibilidade do banco sem bloquear a aplicação. Verificar isolamento por nó, permissões, expiração e funcionamento sem banco configurado.</p></div>
 </div>
+</div>
+</details>
+<details id="migration_engine" data-p="Alta">
+<summary><span class="num">M17</span><span class="title"><code>CortexEx.Migration</code><b>Controle de versões das migrations</b><span class="question">Quais versões ainda precisam ser aplicadas neste schema?</span></span><span class="tag">Alta</span></summary>
+<div class="body">
+<div class="meta"><span>Complexidade · Média</span><a href="../README.md#migration-versions">Guia de uso</a><a href="#migration_engine">Link direto</a></div>
+<div class="grid">
+<div><b>Escopo</b><p>Separar a versão da biblioteca da versão instalada no PostgreSQL. Reconhecer instalações antigas e aplicar apenas versões pendentes.</p></div>
+<div><b>Dependências e cuidados</b><p>Usar a transação do Ecto e preservar o comentário da tabela de usuários. O rollback inclui a versão indicada. Sem versão, remove todas as tabelas do CortexEx.</p></div>
+<div><b>Como validar</b><p>Verificar o SQL executado, repetir o upgrade, testar isolamento de schemas e simular uma falha depois de gravar o marcador.</p></div>
+</div>
+<div class="example">Consulta no IEx</div><pre><code>CortexEx.Migration.current_version()
+CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")</code></pre>
 </div>
 </details>
 <details id="prometheus" data-p="Alta">
