@@ -21,9 +21,15 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "history",
         :read,
-        "Recent samples with Telemetry handler counts, VM settings, container CPU and memory pressure, trends, PostgreSQL pools, heap growth, GC activity, RSS, ETS sizes, top processes by reductions and aggregate counts from explicit hot_spots inspections. Set repo for pool history, peak queue and HTTP p95 at that sample.",
+        "Recent samples with Telemetry handler counts, VM settings, container CPU and memory pressure, trends, PostgreSQL pools, heap growth, GC activity, RSS, ETS sizes, top processes by reductions and aggregate counts from explicit hot_spots inspections. Set rabbitmq_queue for queue history or repo for pool history, peak queue and HTTP p95 at that sample.",
         %{
           limit: %{type: "integer", minimum: 1, maximum: 60, default: 10},
+          rabbitmq_queue: %{
+            type: "string",
+            minLength: 1,
+            maxLength: 255,
+            description: "Exact queue name from rabbitmq_queues"
+          },
           repo: %{
             type: "string",
             minLength: 1,
@@ -40,14 +46,14 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "snapshot",
         :read,
-        "Read the latest sample or a retained id. Pass from_id to compare metrics, matching ETS tables and PostgreSQL pools.",
+        "Read the latest sample or a retained id. Pass from_id to compare metrics, matching ETS tables, RabbitMQ queues and PostgreSQL pools.",
         %{id: %{type: "integer", minimum: 1}, from_id: %{type: "integer", minimum: 1}},
         &snapshot/1
       ),
       tool(
         "wait_for_problem",
         :read,
-        "Wait for a new VM, mailbox, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
+        "Wait for a new VM, mailbox, RabbitMQ, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
         %{timeout_ms: %{type: "integer", minimum: 1, maximum: 30000, default: 15000}},
         &wait/1
       )
@@ -105,8 +111,28 @@ defmodule CortexEx.MCP.Tools.Recording do
           (is_nil(repo) or not is_integer(partition) or partition < 0) ->
         {:error, "partition requires repo and a non-negative integer"}
 
+      Map.has_key?(args, "rabbitmq_queue") ->
+        name = args["rabbitmq_queue"]
+
+        if is_nil(repo) and CortexEx.MCP.Tools.RabbitMQ.valid_queue?(name) do
+          with %{samples: _} = history <- call({:history, limit}),
+               do: CortexEx.Recorder.QueueHistory.filter(history, name)
+        else
+          {:error, "rabbitmq_queue requires an exact queue name and cannot be combined with repo"}
+        end
+
       is_nil(repo) ->
-        call({:history, limit})
+        with %{samples: samples} = history <- call({:history, limit}) do
+          summaries =
+            for sample <- samples do
+              case sample[:rabbitmq] do
+                nil -> sample
+                data -> %{sample | rabbitmq: CortexEx.Diagnostics.RabbitMQ.summary(data)}
+              end
+            end
+
+          %{history | samples: summaries}
+        end
 
       true ->
         with %{samples: _} = history <- call({:history, limit}) do

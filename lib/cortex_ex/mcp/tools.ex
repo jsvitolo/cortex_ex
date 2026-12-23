@@ -5,6 +5,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Xref,
     CortexEx.MCP.Tools.Ecto,
     CortexEx.MCP.Tools.Postgrex,
+    CortexEx.MCP.Tools.RabbitMQ,
     CortexEx.MCP.Tools.Routes,
     CortexEx.MCP.Tools.Bandit,
     CortexEx.MCP.Tools.Contexts,

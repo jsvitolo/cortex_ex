@@ -129,7 +129,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -793,6 +793,58 @@ large or high-volume messages. Collection ends after 300 trace events, on
 target exit or at the deadline. Empty results can mean no matching calls.
 The tool depends on private OTP dispatch functions and refuses collection
 if required probes are missing.
+
+### RabbitMQ queue diagnostics
+
+Optional, read-only integration with the [RabbitMQ management HTTP API](https://www.rabbitmq.com/docs/http-api-reference).
+Enable the management plugin and use a dedicated monitoring account with
+visibility into the configured virtual host and node alarms. Every CortexEx
+member can see sampled queue names and aggregate metrics. Omit this configuration
+to disable polling. Add to the host application's `runtime.exs` before startup.
+
+```elixir
+config :cortex_ex, :rabbitmq,
+  url: System.fetch_env!("RABBITMQ_MANAGEMENT_URL"),
+  username: System.fetch_env!("RABBITMQ_MONITOR_USER"),
+  password: System.fetch_env!("RABBITMQ_MONITOR_PASSWORD"),
+  vhost: "/",
+  dead_letter_queues: ["orders.failed"]
+```
+
+Use an HTTPS origin with a trusted certificate, without credentials or a path.
+Plain HTTP is accepted only for loopback, e.g. `http://127.0.0.1:15672`.
+The collector issues GET requests only and refuses redirects. It never reads
+message payloads, acknowledges deliveries or modifies queues.
+
+```jsonl
+{"name":"rabbitmq_queues","arguments":{}}
+{"name":"rabbitmq_diagnose","arguments":{"queue":"orders"}}
+{"name":"history","arguments":{"rabbitmq_queue":"orders","limit":30}}
+```
+
+Both RabbitMQ tools accept an optional exact `queue` filter on the cached
+sample. One background collector per configured BEAM node polls the first
+100 queues by name in one vhost and node alarms, then waits 10 seconds.
+The vhost names `.`, `..` and `detailed` are reserved by the integration.
+Check `total`, `truncated`, `sampled_at` and `status`. Missing measurements are
+null. Partial coverage can mean missing counters, inaccessible alarms or a
+truncated page. An empty match only means the queue was absent from the
+sample. Samples older than 20 seconds are unavailable.
+
+`diagnose` includes the broker summary and ranked findings. Check ready
+messages with no consumers, disk or memory alarms, 100+ unacknowledged
+messages, publish rate above delivery with a backlog, redeliveries at 20%
+or more of deliveries, or zero acknowledgement rate with work pending
+and consumers present. These are investigation signals. Use exact
+`dead_letter_queues` names to flag queued dead letters separately from
+missing consumers. `deliver_rate` includes basic.get. Rates are per second
+and memory is in bytes.
+
+Start the flight recorder to retain data. `snapshot` includes queue metrics,
+`history` includes changes for matching queues across the window, and
+`history.rabbitmq_queue` retains gaps and HTTP p95 alongside queue samples.
+Repeated `sampled_at` values mean snapshots reused the same broker reading.
+`wait_for_problem` includes new RabbitMQ alert types.
 
 ### PostgreSQL diagnostics
 

@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#rabbitmq">RabbitMQ</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -156,6 +156,27 @@ end</pre>
 <pre><code>{"name":"break_glass","arguments":{"action":"timeline"}}
 {"name":"break_glass","arguments":{"action":"revoke","grant_id":42}}</code></pre>
 <p>Substitua 42 pelo identificador da concessão. A expiração e a revogação impedem novos usos, preservam permissões permanentes e não interrompem operações já iniciadas. Se o armazenamento não confirmar a permissão ou não conseguir registrar o uso, a autorização temporária é negada.</p>
+</section>
+<section id="rabbitmq">
+<h2>Por que a fila do RabbitMQ está crescendo?</h2>
+<p>Habilite o plugin de gerenciamento e configure uma conta de monitoramento com acesso ao vhost e aos alarmes dos nós. Inclua este trecho no <code>runtime.exs</code> da aplicação e reinicie. Use a origem HTTPS sem caminho ou credenciais. HTTP só é aceito em loopback. Sem configuração, a coleta fica desativada.</p>
+<pre><code>config :cortex_ex, :rabbitmq,
+  url: System.fetch_env!("RABBITMQ_MANAGEMENT_URL"),
+  username: System.fetch_env!("RABBITMQ_MONITOR_USER"),
+  password: System.fetch_env!("RABBITMQ_MONITOR_PASSWORD"),
+  vhost: "/",
+  dead_letter_queues: ["orders.failed"]</code></pre>
+<p>Todos os membros podem consultar nomes e métricas agregadas. A integração usa apenas GET e não lê o conteúdo das mensagens.</p>
+<pre><code>{"name":"rabbitmq_queues","arguments":{}}
+{"name":"rabbitmq_diagnose","arguments":{"queue":"orders"}}
+{"name":"history","arguments":{"rabbitmq_queue":"orders","limit":30}}</code></pre>
+<ol>
+<li>Compare <code>messages_ready</code> e <code>consumers</code>. Se há mensagens prontas e nenhum consumidor, verifique os workers. Declare as filas de mensagens mortas pelo nome exato para receber um alerta específico.</li>
+<li>Compare <code>publish_rate</code> com <code>deliver_rate</code>. Se a publicação supera a entrega, veja se o acúmulo persiste. Confira as mensagens sem confirmação, a taxa de confirmações e as reentregas antes de aumentar a concorrência.</li>
+<li>Use <code>rabbitmq_diagnose</code> para consultar alertas de disco e memória do broker e os achados por fila. O <code>diagnose</code> geral também considera esses sinais.</li>
+<li>Com o Flight Recorder ativo, consulte <code>history</code> com <code>rabbitmq_queue</code> para comparar a fila com a latência HTTP p95. A comparação entre snapshots usa o vhost e o nome da fila. Valores nulos representam medições ausentes.</li>
+</ol>
+<aside>O coletor espera 10 segundos entre consultas e observa as primeiras 100 filas por nome de um vhost. Confira <code>truncated</code> e <code>status</code> antes de concluir que uma fila sumiu. O filtro atua sobre a amostra. Confira <code>sampled_at</code> para reconhecer leituras repetidas. Após 20 segundos sem atualização, a amostra fica indisponível.</aside>
 </section>
 <section id="schedulers">
 <h2>Onde os schedulers gastam tempo?</h2>

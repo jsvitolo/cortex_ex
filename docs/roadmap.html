@@ -439,16 +439,18 @@ footer{padding:30px 0;font-size:14px}
 
 </div>
 </details>
-<details id="rabbitmq" data-p="Opcional">
-<summary><span class="num">I02</span><span class="title"><code>rabbitmq</code><b>RabbitMQ</b><span class="question">Por que os produtores estão bloqueados?</span></span><span class="tag">Opcional</span></summary>
+<details id="rabbitmq" data-p="Alta">
+<summary><span class="num">I02</span><span class="title"><code>rabbitmq_queues · rabbitmq_diagnose</code><b>RabbitMQ</b><span class="question">Por que a fila cresce e os produtores ficam bloqueados?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#rabbitmq">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#rabbitmq">Guia de uso</a><a href="#rabbitmq">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>Cruzar alarmes de disco e memória com filas, consumidores, prefetch e mensagens sem confirmação.</p></div>
-<div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
-<div><b>Como validar</b><p>Distinguir falta de consumidor de alarme de recursos.</p></div>
+<div><b>Escopo</b><p>Cruzar alarmes de disco e memória com filas, consumidores, taxas e mensagens sem confirmação. Integrar os achados ao diagnose e o histórico ao Flight Recorder.</p></div>
+<div><b>Dependências e cuidados</b><p>API de gerenciamento opcional. Consultar métricas agregadas de até 100 filas por nó em um vhost configurado. Indicar cobertura parcial e falhas de acesso.</p></div>
+<div><b>Como validar</b><p>Distinguir falta de consumidor, filas de mensagens mortas e alarmes de recursos. Conferir variações de profundidade e lacunas no histórico.</p></div>
 </div>
-
+<div class="example">Exemplos de uso</div><pre><code>{"name":"rabbitmq_queues","arguments":{}}
+{"name":"rabbitmq_diagnose","arguments":{"queue":"orders"}}
+{"name":"history","arguments":{"rabbitmq_queue":"orders","limit":30}}</code></pre>
 </div>
 </details>
 <details id="cowboy" data-p="Opcional">

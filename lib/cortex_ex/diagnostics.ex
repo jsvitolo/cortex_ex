@@ -3,7 +3,7 @@ defmodule CortexEx.Diagnostics do
 
   alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Memory, Postgrex, Supervisors}
 
-  alias CortexEx.Diagnostics.VMConfig
+  alias CortexEx.Diagnostics.{RabbitMQ, VMConfig}
 
   @max_processes 10_000
   @supervisor_budget_ms 300
@@ -24,6 +24,7 @@ defmodule CortexEx.Diagnostics do
     :run_queue,
     :allocator_fragmentation,
     :supervisor_restarts,
+    :rabbitmq_resource_alarm,
     :pool_queue
   ]
   @memory_step "Compare heap_growth and binary_leak for this PID before assuming a leak."
@@ -97,6 +98,7 @@ defmodule CortexEx.Diagnostics do
     }
 
     config = VMConfig.report(config_start, config_end, vm)
+    broker = RabbitMQ.snapshot()
     postgres = Postgrex.pools(Postgrex.repos())
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
@@ -106,6 +108,7 @@ defmodule CortexEx.Diagnostics do
       CortexEx.Diagnostics.HTTPServer.findings(http) ++
         handler_findings ++
         VMConfig.findings(config) ++
+        RabbitMQ.findings(broker) ++
         Postgrex.findings(postgres.pools) ++
         Supervisors.findings(supervisors.supervisors) ++
         Ets.findings(ets_now, ets_before) ++
@@ -122,6 +125,7 @@ defmodule CortexEx.Diagnostics do
     })
     |> Map.put(:coverage, coverage)
     |> Map.put(:postgrex, postgres)
+    |> Map.put(:rabbitmq, RabbitMQ.summary(broker))
   end
 
   def vm_metrics(memory) do
