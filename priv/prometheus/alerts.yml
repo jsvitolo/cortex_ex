@@ -1,0 +1,250 @@
+# Set job to the dedicated CortexEx scrape job throughout this file.
+groups:
+  - name: cortex_ex
+    interval: 30s
+    rules:
+      - alert: CortexExJobMissing
+        expr: |
+          absent(up{job="cortex_ex"})
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No CortexEx scrape targets are visible. Check discovery and the job name."
+          mcp_tools: "cluster"
+
+      - alert: CortexExTargetDown
+        expr: |
+          up{job="cortex_ex"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus cannot scrape this node. Check connectivity, TLS and the scrape token."
+          mcp_tools: "cluster"
+
+      - alert: CortexExRecorderUnavailable
+        expr: |
+          up{job="cortex_ex"} == 1 unless (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Scrapes succeed but recorder samples are stale or missing. Check recording status."
+          mcp_tools: "record, history"
+
+      - alert: CortexExMemoryGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="memory_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "BEAM memory keeps growing. Compare successive snapshots before assuming a leak."
+          mcp_tools: "memory_breakdown, heap_growth"
+
+      - alert: CortexExContainerMemoryPressure
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="container_memory_pressure"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Container memory usage is approaching its limit. Compare RSS with BEAM memory."
+          mcp_tools: "vm_config, native_memory"
+
+      - alert: CortexExBinaryGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="binary_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Binary memory keeps growing. Inspect references held by long-lived processes."
+          mcp_tools: "memory_breakdown, binary_leak"
+
+      - alert: CortexExAtomLimit
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="atom_table"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The atom table is approaching its limit. Check dynamic atom creation."
+          mcp_tools: "diagnose, history"
+
+      - alert: CortexExProcessLimit
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="process_count"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Process count is approaching the VM limit. Check process growth."
+          mcp_tools: "diagnose, history"
+
+      - alert: CortexExRunQueue
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="run_queue"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The scheduler run queue remains elevated. Inspect CPU pressure."
+          mcp_tools: "diagnose, vm_config"
+
+      - alert: CortexExLongMailbox
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="long_mailbox"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A sampled mailbox remains congested. Inspect the largest queues."
+          mcp_tools: "snapshot, process_info"
+
+      - alert: CortexExMailboxGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="mailbox_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sampled mailboxes keep growing. Compare queue depth across snapshots."
+          mcp_tools: "history, process_info"
+
+      - alert: CortexExEtsGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="ets_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "An ETS table keeps growing. Check retention and ownership."
+          mcp_tools: "ets_tables, ets_table"
+
+      - alert: CortexExPoolSaturation
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="pool_saturation"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A PostgreSQL pool has waiters and no ready connections. Inspect checkout pressure."
+          mcp_tools: "postgrex, history"
+
+      - alert: CortexExPoolQueueGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="pool_queue_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL checkout queues keep growing. Compare pool partitions."
+          mcp_tools: "postgrex, history"
+
+      - alert: CortexExRabbitMQNoConsumers
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="rabbitmq_no_consumers"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A queue has pending work and no consumers. Check consumer availability."
+          mcp_tools: "rabbitmq_diagnose, broadway_diagnose"
+
+      - alert: CortexExRabbitMQBacklog
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="rabbitmq_backlog"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Publishing exceeds delivery on a queue with pending work. Check consumer throughput."
+          mcp_tools: "rabbitmq_diagnose, broadway_metrics"
+
+      - alert: CortexExRabbitMQUnacknowledged
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="rabbitmq_unacknowledged"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Unacknowledged deliveries remain elevated. Check processing time and prefetch."
+          mcp_tools: "rabbitmq_diagnose, broadway_metrics"
+
+      - alert: CortexExRabbitMQResourceAlarm
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="rabbitmq_resource_alarm"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A RabbitMQ resource alarm is active. Check broker memory and disk capacity."
+          mcp_tools: "rabbitmq_diagnose"
+
+      - alert: CortexExBroadwayFailures
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="broadway_failures"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Broadway reports persistent processing failures. Inspect retries and failed batches."
+          mcp_tools: "broadway_diagnose, broadway_metrics"
+
+      - alert: CortexExBroadwayLatency
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="broadway_latency"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Broadway stage latency remains elevated. Inspect slow stages."
+          mcp_tools: "broadway_metrics, broadway_diagnose"
+
+      - alert: CortexExHttpLatencyGrowth
+        expr: |
+          cortex_ex_diagnostic_active{job="cortex_ex",type="http_latency_growth"} == 1
+          and ignoring(type) (cortex_ex_recorder_sample_fresh{job="cortex_ex"} == 1)
+          and ignoring(type) (up{job="cortex_ex"} == 1)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP p95 keeps growing. Compare request latency with pool pressure."
+          mcp_tools: "history, slow_requests"
