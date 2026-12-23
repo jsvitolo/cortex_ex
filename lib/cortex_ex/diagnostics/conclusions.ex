@@ -57,6 +57,21 @@ defmodule CortexEx.Diagnostics.Conclusions do
     :exit, _ -> :unavailable
   end
 
+  @doc false
+  def recent_logs do
+    now = DateTime.utc_now()
+    start = DateTime.add(now, -@window)
+
+    case sample({:logs, LoggerBackend}) do
+      :unavailable ->
+        %{status: :unavailable}
+
+      events ->
+        recent = Enum.filter(events, &within?(&1, start, now))
+        %{status: :ok, window_seconds: @window, counts: Enum.frequencies_by(recent, & &1.level)}
+    end
+  end
+
   def build([], _, _), do: []
 
   def build(findings, data, now) do

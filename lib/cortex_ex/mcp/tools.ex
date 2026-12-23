@@ -1,6 +1,8 @@
 defmodule CortexEx.MCP.Tools do
   @moduledoc false
 
+  alias CortexEx.MCP.Tools.RunCheck
+
   @tool_modules [
     CortexEx.MCP.Tools.Xref,
     CortexEx.MCP.Tools.Ecto,
@@ -18,6 +20,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.Sockets,
     CortexEx.MCP.Tools.Diagnose,
+    RunCheck,
     CortexEx.MCP.Tools.Cluster,
     CortexEx.MCP.Tools.BreakGlass,
     CortexEx.MCP.Tools.CrashDump,
@@ -47,7 +50,11 @@ defmodule CortexEx.MCP.Tools do
 
   @doc "Tools visible to a caller with the given permissions."
   def list_for(permissions) do
-    Enum.filter(list_all(), &allowed?(permissions, &1.access))
+    for tool <- list_all(), allowed?(permissions, tool.access) do
+      if tool.name == "run_check" and allowed?(permissions, :intrusive),
+        do: RunCheck.tool(true),
+        else: tool
+    end
   end
 
   def call(name, arguments), do: call(name, arguments, :admin)
@@ -58,7 +65,22 @@ defmodule CortexEx.MCP.Tools do
   def call(name, arguments, {:member, %{permanent: flags}}, identity),
     do: call(name, arguments, {:member, flags}, identity)
 
-  def call(name, arguments, permissions, identity) do
+  # Route active checks through the original authorization and grant checks.
+  def call("run_check", %{"check" => check} = arguments, permissions, identity) do
+    if RunCheck.intrusive?(check) do
+      with {:ok, json} <- call(check, Map.delete(arguments, "check"), permissions, identity),
+           {:ok, details} <- Jason.decode(json) do
+        Jason.encode(%{check: check, mode: :intrusive, details: details})
+      end
+    else
+      dispatch("run_check", arguments, permissions, identity)
+    end
+  end
+
+  def call(name, arguments, permissions, identity),
+    do: dispatch(name, arguments, permissions, identity)
+
+  defp dispatch(name, arguments, permissions, identity) do
     case Enum.find(list_all(), &(&1.name == name)) do
       nil ->
         {:error, "Unknown tool: #{name}"}

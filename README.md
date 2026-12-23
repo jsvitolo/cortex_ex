@@ -129,7 +129,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -256,6 +256,40 @@ config :cortex_ex, audit: [flush_interval: 2_000, max_buffer: 50, args_limit: 2_
 | set | set | Full enforcement: JWT + domain + allowlist |
 | set | none | Only config `admins:` have access; everyone else denied |
 | partial | — | Raises at boot |
+
+### Run one diagnostic check
+
+Use `run_check` to repeat one check without running the other collectors or
+reading or replacing the full `diagnose` cache. Use `tools/list` to see the
+names available to your account. Passive checks share the per-node diagnosis
+lock, finding thresholds and ranking. Set `limit` to 1–50 (default 10).
+The response includes `check`, `mode`, `details`, `status`, `finding_count`
+before limiting and ranked `findings`.
+
+```jsonl
+{"name":"run_check","arguments":{"check":"memory"}}
+{"name":"run_check","arguments":{"check":"queues","quick":true,"limit":5}}
+{"name":"run_check","arguments":{"check":"rabbitmq"}}
+{"name":"run_check","arguments":{"check":"scheduler_time","duration_ms":500,"reason":"INC-54"}}
+```
+
+| Passive checks | Scope |
+|---|---|
+| `queues`, `calls`, `processes` | Local mailboxes, blocked calls and cycles, or process limits, large processes and reductions. Up to 10,000 processes. |
+| `memory`, `ets`, `vm_config` | VM memory and GC pressure, ETS metadata or VM and container limits. |
+| `atoms`, `ports`, `schedulers`, `supervisors` | Resource limits, normal run queue or supervisor restarts. |
+| `logs`, `distribution` | Counts by level for retained warnings and errors over 60 seconds or local link state for up to eight configured peers. These checks return observations without log text or remote requests. |
+| `postgrex`, `rabbitmq`, `broadway`, `bandit`, `telemetry_handlers` | One integration using its existing coverage and limits. RabbitMQ uses the latest background reading. |
+
+The first two rows use two samples 250 ms apart unless `quick: true`.
+The other passive checks take one reading. For cross-source correlations,
+use `diagnose`.
+
+With intrusive access, `scheduler_time` and `long_schedules` also appear.
+They use the original inspection lock, permissions, audit reason and window
+limits. Pass `reason` and optionally `duration_ms` (50–3000). Only
+`long_schedules` accepts `threshold_ms`. The response wraps the original
+result in `details` with `mode: "intrusive"`. Passive options are rejected.
 
 ### BEAM diagnostics
 

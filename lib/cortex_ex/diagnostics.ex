@@ -7,6 +7,7 @@ defmodule CortexEx.Diagnostics do
 
   @max_processes 10_000
   @supervisor_budget_ms 300
+  @interval_ms 250
   # A process counts as busy when it does more than half of the sampled work
   # at this rate or more. Reductions are not CPU time; this is a heuristic.
   @busy_reductions_per_second 50_000_000
@@ -49,7 +50,7 @@ defmodule CortexEx.Diagnostics do
     sample = sample_processes(pids)
 
     # Walk the supervisors while the processes are being sampled.
-    supervisors_task = Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
+    supervisors_task = supervisor_task()
 
     config_start = unless quick, do: VMConfig.snapshot()
     gc_start = unless quick, do: Memory.gc_snapshot()
@@ -58,34 +59,22 @@ defmodule CortexEx.Diagnostics do
       if quick do
         {nil, nil, nil}
       else
-        initial = collect(sample, [:message_queue_len, :reductions, :current_function])
+        initial = initial_processes(sample)
         ets = Ets.collect()
         edges = Calls.edges(initial)
-        Process.sleep(250)
+        wait_interval()
         {initial, ets, edges}
       end
 
     config_end = VMConfig.snapshot()
     gc_pressure = if gc_start, do: Memory.gc_delta(gc_start, Memory.gc_snapshot())
 
-    current =
-      collect(sample, [
-        :message_queue_len,
-        :reductions,
-        :memory,
-        :registered_name,
-        :current_location
-      ])
+    current = current_processes(sample)
 
     ets_now = Ets.collect()
     edges_now = Calls.edges(current)
 
-    supervisors =
-      case Task.yield(supervisors_task, @supervisor_budget_ms + 200) ||
-             Task.shutdown(supervisors_task, :brutal_kill) do
-        {:ok, result} -> result
-        _ -> %{supervisors: [], checked: 0, skipped: 0, unsupported: 0, complete: false}
-      end
+    supervisors = await_supervisors(supervisors_task)
 
     vm = Map.put(vm_metrics(memory), :allocators, Allocators.collect())
 
@@ -131,16 +120,57 @@ defmodule CortexEx.Diagnostics do
     |> Map.put(:broadway, Broadway.summary(pipelines))
   end
 
+  @doc false
+  def wait_interval, do: Process.sleep(@interval_ms)
+
+  @doc false
+  def supervisor_task, do: Task.async(fn -> Supervisors.collect(@supervisor_budget_ms) end)
+
+  @doc false
+  def await_supervisors(task) do
+    case Task.yield(task, @supervisor_budget_ms + 200) ||
+           Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> result
+      _ -> %{supervisors: [], checked: 0, skipped: 0, unsupported: 0, complete: false}
+    end
+  end
+
+  @doc false
+  def initial_processes(sample),
+    do: collect(sample, [:message_queue_len, :reductions, :current_function])
+
+  @doc false
+  def current_processes(sample) do
+    collect(sample, [
+      :message_queue_len,
+      :reductions,
+      :memory,
+      :registered_name,
+      :current_location
+    ])
+  end
+
   def vm_metrics(memory) do
-    %{
+    Map.merge(scheduler_metrics(), %{
       memory_bytes: Map.take(memory, [:total, :processes, :binary, :ets, :atom, :code, :system]),
+      limits: resource_limits(:all)
+    })
+  end
+
+  @doc false
+  def resource_limits(selected) do
+    for {name, count, max, _} <- @limits,
+        selected == :all or name == selected,
+        into: %{},
+        do: {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
+  end
+
+  @doc false
+  def scheduler_metrics do
+    %{
       schedulers_online: :erlang.system_info(:schedulers_online),
       run_queue:
-        normal_run_queue(:erlang.statistics(:run_queue_lengths), :erlang.system_info(:schedulers)),
-      limits:
-        Map.new(@limits, fn {name, count, max, _} ->
-          {name, %{used: :erlang.system_info(count), limit: :erlang.system_info(max)}}
-        end)
+        normal_run_queue(:erlang.statistics(:run_queue_lengths), :erlang.system_info(:schedulers))
     }
   end
 
@@ -157,83 +187,107 @@ defmodule CortexEx.Diagnostics do
   end
 
   def report(vm, current, before, limit, extra \\ []) do
-    resources =
-      for {name, _, _, action} <- @limits,
-          %{used: used, limit: max} = usage = Map.fetch!(vm.limits, name),
-          used * 100 >= max * 80 do
-        # Score relative to the warning threshold, like run queue and process findings.
-        finding(name, used * 100 >= max * 95, usage, action, used / (max * 0.8))
-      end
-
-    schedulers =
-      if vm.run_queue >= 2 * vm.schedulers_online do
-        [
-          finding(
-            :run_queue,
-            vm.run_queue >= 8 * vm.schedulers_online,
-            Map.take(vm, [:run_queue, :schedulers_online]),
-            "Repeat the sample to confirm sustained scheduler pressure.",
-            vm.run_queue / (2 * vm.schedulers_online)
-          )
-        ]
-      else
-        []
-      end
-
-    fragmentation =
-      case vm[:allocators] do
-        %{carriers_bytes: carriers, used_bytes: used}
-        when carriers - used >= 256 * @mib and used * 2 < carriers ->
-          [
-            finding(
-              :allocator_fragmentation,
-              false,
-              %{
-                carriers_bytes: carriers,
-                used_bytes: used,
-                unused_bytes: carriers - used,
-                usage: Float.round(used / carriers, 2)
-              },
-              "The allocators hold memory they are not using. Compare over repeated calls; " <>
-                "long-lived binaries or ETS churn can keep carriers from being released.",
-              (carriers - used) / (256 * @mib)
-            )
-          ]
-
-        _ ->
-          []
-      end
-
-    processes =
-      for {pid, info} <- current,
-          info.message_queue_len >= 100 or info.memory >= 100 * @mib do
-        process_finding(pid, info, before && before[pid])
-      end
-
     work = if before, do: reductions(current, before), else: []
 
-    busy =
-      for w <- work,
-          w.delta * 2 > w.total and w.reductions_per_second >= @busy_reductions_per_second do
-        info = current[w.pid]
+    scored =
+      resource_findings(vm.limits) ++
+        scheduler_findings(vm) ++
+        allocator_findings(vm[:allocators]) ++
+        process_findings(current, before) ++ busy_findings(current, work) ++ extra
 
+    scored
+    |> rank(limit)
+    |> Map.merge(%{mode: if(before, do: :sampled, else: :quick), vm: vm})
+    |> attach_cpu(current, before, work)
+  end
+
+  @doc false
+  def resource_findings(limits) do
+    for {name, _, _, action} <- @limits,
+        %{used: used, limit: max} = usage <- [limits[name]],
+        used * 100 >= max * 80 do
+      # Score relative to the warning threshold, like run queue and process findings.
+      finding(name, used * 100 >= max * 95, usage, action, used / (max * 0.8))
+    end
+  end
+
+  @doc false
+  def scheduler_findings(vm) do
+    if vm.run_queue >= 2 * vm.schedulers_online do
+      [
         finding(
-          :busy_process,
-          false,
-          %{
-            pid: inspect(w.pid),
-            name: name(info),
-            current_function: inspect(current_function(info)),
-            reductions_per_second: w.reductions_per_second,
-            reductions_share: w.share
-          },
-          "One process did most of the node's sampled work. Repeat the sample, then check its current function with process_info.",
-          w.reductions_per_second / @busy_reductions_per_second
+          :run_queue,
+          vm.run_queue >= 8 * vm.schedulers_online,
+          Map.take(vm, [:run_queue, :schedulers_online]),
+          "Repeat the sample to confirm sustained scheduler pressure.",
+          vm.run_queue / (2 * vm.schedulers_online)
         )
-      end
+      ]
+    else
+      []
+    end
+  end
 
+  @doc false
+  def allocator_findings(allocators) do
+    case allocators do
+      %{carriers_bytes: carriers, used_bytes: used}
+      when carriers - used >= 256 * @mib and used * 2 < carriers ->
+        [
+          finding(
+            :allocator_fragmentation,
+            false,
+            %{
+              carriers_bytes: carriers,
+              used_bytes: used,
+              unused_bytes: carriers - used,
+              usage: Float.round(used / carriers, 2)
+            },
+            "The allocators hold memory they are not using. Compare over repeated calls; " <>
+              "long-lived binaries or ETS churn can keep carriers from being released.",
+            (carriers - used) / (256 * @mib)
+          )
+        ]
+
+      _ ->
+        []
+    end
+  end
+
+  @doc false
+  def process_findings(current, before, scope \\ :all) do
+    for {pid, info} <- current,
+        info.message_queue_len >= 100 or (scope == :all and info.memory >= 100 * @mib) do
+      process_finding(pid, info, before && before[pid])
+    end
+  end
+
+  @doc false
+  def busy_findings(current, work) do
+    for w <- work,
+        w.delta * 2 > w.total and w.reductions_per_second >= @busy_reductions_per_second do
+      info = current[w.pid]
+
+      finding(
+        :busy_process,
+        false,
+        %{
+          pid: inspect(w.pid),
+          name: name(info),
+          current_function: inspect(current_function(info)),
+          reductions_per_second: w.reductions_per_second,
+          reductions_share: w.share
+        },
+        "One process did most of the node's sampled work. Repeat the sample, then check its current function with process_info.",
+        w.reductions_per_second / @busy_reductions_per_second
+      )
+    end
+  end
+
+  @doc false
+  def rank(scored, limit) do
     findings =
-      (resources ++ schedulers ++ fragmentation ++ processes ++ busy ++ extra)
+      scored
       # Within a severity, VM-wide findings outrank single processes and tables.
       |> Enum.sort_by(
         fn {score, item} ->
@@ -249,28 +303,28 @@ defmodule CortexEx.Diagnostics do
           [] -> :ok
           [first | _] -> first.severity
         end,
-      mode: if(before, do: :sampled, else: :quick),
-      vm: vm,
       finding_count: length(findings),
       findings: Enum.take(findings, limit)
     }
-    |> then(fn report ->
-      if before do
-        top =
-          for w <- Enum.take(work, 5) do
-            %{
-              pid: inspect(w.pid),
-              name: name(current[w.pid]),
-              reductions_per_second: w.reductions_per_second,
-              reductions_share: w.share
-            }
-          end
+  end
 
-        Map.put(report, :cpu, %{top_processes: top})
-      else
-        report
-      end
-    end)
+  @doc false
+  def attach_cpu(report, current, before, work) do
+    if before do
+      top =
+        for w <- Enum.take(work, 5) do
+          %{
+            pid: inspect(w.pid),
+            name: name(current[w.pid]),
+            reductions_per_second: w.reductions_per_second,
+            reductions_share: w.share
+          }
+        end
+
+      Map.put(report, :cpu, %{top_processes: top})
+    else
+      report
+    end
   end
 
   # Reductions each process did between the samples, busiest first.
