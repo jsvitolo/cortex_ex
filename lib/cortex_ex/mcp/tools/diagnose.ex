@@ -32,21 +32,12 @@ defmodule CortexEx.MCP.Tools.Diagnose do
           type: "object",
           additionalProperties: false,
           properties:
-            Map.merge(Inspection.common(), %{
-              deep: %{
-                type: "boolean",
-                default: false,
-                description:
-                  "Add an uncached passive profile. Requires pid. Never traces or forces GC."
-              },
-              quick: %{type: "boolean", default: false, description: "Take a single sample."},
-              limit: %{
-                type: "integer",
-                minimum: 1,
-                maximum: @max_limit,
-                default: 10,
-                description: "Maximum findings to return."
-              }
+            Map.merge(Inspection.common(), properties())
+            |> Map.put(:deep, %{
+              type: "boolean",
+              default: false,
+              description:
+                "Add an uncached passive profile. Requires pid. Never traces or forces GC."
             })
         },
         callback: &diagnose/1
@@ -73,7 +64,22 @@ defmodule CortexEx.MCP.Tools.Diagnose do
 
   def diagnose(_), do: {:error, "Expected an object"}
 
-  defp options(args) do
+  @doc false
+  def properties do
+    %{
+      quick: %{type: "boolean", default: false, description: "Take a single sample."},
+      limit: %{
+        type: "integer",
+        minimum: 1,
+        maximum: @max_limit,
+        default: 10,
+        description: "Maximum findings to return."
+      }
+    }
+  end
+
+  @doc false
+  def options(args) do
     quick = Map.get(args, "quick", false)
     limit = Map.get(args, "limit", 10)
 
@@ -88,7 +94,12 @@ defmodule CortexEx.MCP.Tools.Diagnose do
   # Only one diagnose runs per node at a time; concurrent calls fail fast
   # instead of queuing more full process scans.
   defp run_exclusive(quick, limit) do
-    case :global.trans({__MODULE__, self()}, fn -> run(quick, limit) end, [node()], 0) do
+    exclusive(fn -> run(quick, limit) end)
+  end
+
+  @doc false
+  def exclusive(fun) do
+    case :global.trans({__MODULE__, self()}, fun, [node()], 0) do
       :aborted -> {:error, "diagnose is already running; try again shortly"}
       result -> result
     end

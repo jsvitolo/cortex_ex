@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -90,6 +90,23 @@ end</pre>
 <dd>Limita quantos achados aparecem em <code>findings</code>. Reduzir esse valor não diminui o número de processos inspecionados.</dd>
 </dl>
 <p>O nó guarda uma coleta da BEAM por modo durante três segundos. Mudar <code>limit</code> não força outra coleta. Confira <code>cache.hit</code> e <code>cache.age_ms</code> antes de comparar duas medições. O prazo conta a partir da gravação no cache. A cada chamada, a ferramenta atualiza as correlações com os dados da aplicação para os achados retornados.</p>
+</section>
+<section id="run-check">
+<h2>Como repetir uma única verificação?</h2>
+<p>Selecione o nome em <code>check</code>. O <code>run_check</code> executa a verificação sem consultar ou substituir o cache do diagnóstico completo. As verificações passivas compartilham o bloqueio por nó com <code>diagnose</code>. Para cruzar sinais de várias fontes, use o diagnóstico completo.</p>
+<pre><code>{"name":"run_check","arguments":{"check":"memory"}}
+{"name":"run_check","arguments":{"check":"queues","quick":true,"limit":5}}
+{"name":"run_check","arguments":{"check":"rabbitmq"}}
+{"name":"run_check","arguments":{"check":"scheduler_time","duration_ms":500,"reason":"INC-54"}}</code></pre>
+<ul>
+<li><code>queues</code> verifica as filas locais dos processos. <code>calls</code> busca chamadas bloqueadas e ciclos. <code>processes</code> verifica limites, memória e reduções. A amostra cobre até 10.000 processos.</li>
+<li><code>memory</code> mede memória e pressão de GC. <code>ets</code> usa metadados das tabelas. <code>vm_config</code> verifica a VM e os limites do contêiner. Estas três verificações e as três anteriores usam duas coletas com intervalo de 250 ms. Use <code>quick: true</code> para apenas uma.</li>
+<li><code>atoms</code>, <code>ports</code>, <code>schedulers</code> e <code>supervisors</code> consultam limites, fila de execução e reinícios.</li>
+<li><code>logs</code> conta avisos e erros retidos dos últimos 60 segundos, sem texto. <code>distribution</code> mostra os enlaces locais de até oito nós configurados, sem chamadas remotas. Consulte <code>details</code> para essas observações.</li>
+<li><code>postgrex</code>, <code>rabbitmq</code>, <code>broadway</code>, <code>bandit</code> e <code>telemetry_handlers</code> consultam integrações individuais. O RabbitMQ usa a última amostra do coletor em segundo plano.</li>
+</ul>
+<p>Nas verificações passivas, <code>limit</code> aceita de 1 a 50 achados e o padrão é 10. <code>finding_count</code> mostra o total antes desse corte. A lista de nomes permitidos aparece em <code>tools/list</code>.</p>
+<p>Com acesso intrusivo, também estão disponíveis <a href="#schedulers">scheduler_time e long_schedules</a>. Informe <code>reason</code> e, opcionalmente, <code>duration_ms</code>. Apenas <code>long_schedules</code> aceita <code>threshold_ms</code>. O resultado original aparece em <code>details</code>. Essas coletas têm auditoria e recusam <code>quick</code> e <code>limit</code>.</p>
 </section>
 <section id="exemplo">
 <h2>A fila está crescendo?</h2>

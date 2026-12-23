@@ -272,6 +272,8 @@ defmodule CortexEx.RuntimeInspectionTest do
     assert request.("telemetry_handlers_watch", watch)["result"]["isError"]
     assert request.("bandit_watch", Map.delete(watch, "event"))["result"]["isError"]
     window = Map.delete(watch, "event")
+    scheduler_check = Map.put(window, "check", "scheduler_time")
+    assert request.("run_check", scheduler_check)["result"]["isError"]
 
     for name <- ~w(trace_port scheduler_time long_schedules) do
       assert request.(name, window)["result"]["isError"]
@@ -289,6 +291,14 @@ defmodule CortexEx.RuntimeInspectionTest do
     refute request.("telemetry_handlers_watch", watch)["result"]["isError"]
     refute request.("bandit_watch", window)["result"]["isError"]
     refute request.("scheduler_time", window)["result"]["isError"]
+    refute request.("run_check", scheduler_check)["result"]["isError"]
+    Audit.flush()
+    checks = Enum.filter(Memory.audits(), &(&1[:tool_name] == "run_check"))
+    assert Enum.map(checks, & &1.result_status) == ["denied", "ok"]
+    assert List.last(checks).args == scheduler_check
+
+    assert %{access: :intrusive, requested: "scheduler_time", enabled: ["scheduler_time"]} =
+             List.last(checks).metadata
 
     if Code.ensure_loaded?(:trace) do
       for {name, input} <- [

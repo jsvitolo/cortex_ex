@@ -147,7 +147,7 @@ defmodule CortexEx.MCP.Server do
             do:
               Map.take(
                 arguments,
-                ~w(reason pid duration_ms threshold_ms module function arity limit exceptions_only deep event)
+                ~w(reason check pid duration_ms threshold_ms module function arity limit exceptions_only deep event)
               ),
             else: %{}
 

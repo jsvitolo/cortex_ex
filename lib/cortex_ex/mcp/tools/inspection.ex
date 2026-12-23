@@ -21,6 +21,12 @@ defmodule CortexEx.MCP.Tools.Inspection do
   }
   @by_name Map.new(@access, fn {mode, access} -> {Atom.to_string(mode), access} end)
 
+  def audit_operation("run_check", %{"check" => name}) do
+    if CortexEx.MCP.Tools.RunCheck.intrusive?(name),
+      do: {name, Map.fetch!(@by_name, name)},
+      else: nil
+  end
+
   def audit_operation("diagnose", %{"deep" => true}), do: {"profile", @access.profile}
   def audit_operation(name, _) when is_map_key(@by_name, name), do: {name, @by_name[name]}
   def audit_operation(_, _), do: nil
@@ -245,6 +251,7 @@ defmodule CortexEx.MCP.Tools.Inspection do
   end
 
   def common, do: @common
+  def scheduler_properties, do: @long
 
   def call(mode, args) do
     with {:ok, run} <- prepare(mode, args), {:ok, result} <- run.(), do: Jason.encode(result)

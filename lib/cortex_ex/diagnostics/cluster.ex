@@ -11,17 +11,7 @@ defmodule CortexEx.Diagnostics.Cluster do
     queues =
       for pid <- pids, {:message_queue_len, n} <- [Process.info(pid, :message_queue_len)], do: n
 
-    connected = Map.new(Node.list(), &{Atom.to_string(&1), &1})
-
-    allowed = CortexEx.Cluster.names()
-
-    peers =
-      for name <- names,
-          name != Atom.to_string(node()),
-          name in allowed,
-          into: %{} do
-        {name, link(connected[name])}
-      end
+    peers = links(names)
 
     base = %{
       status: :ok,
@@ -45,6 +35,20 @@ defmodule CortexEx.Diagnostics.Cluster do
     }
 
     if action == "diagnose", do: Map.put(base, :diagnose, diagnose()), else: base
+  end
+
+  @doc false
+  def links(names) do
+    connected = Map.new(Node.list(), &{Atom.to_string(&1), &1})
+
+    allowed = CortexEx.Cluster.names()
+
+    for name <- names,
+        name != Atom.to_string(node()),
+        name in allowed,
+        into: %{} do
+      {name, link(connected[name])}
+    end
   end
 
   defp link(nil), do: %{connected: false}
