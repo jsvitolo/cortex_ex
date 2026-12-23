@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#rabbitmq">RabbitMQ</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -177,6 +177,22 @@ end</pre>
 <li>Com o Flight Recorder ativo, consulte <code>history</code> com <code>rabbitmq_queue</code> para comparar a fila com a latência HTTP p95. A comparação entre snapshots usa o vhost e o nome da fila. Valores nulos representam medições ausentes.</li>
 </ol>
 <aside>O coletor espera 10 segundos entre consultas e observa as primeiras 100 filas por nome de um vhost. Confira <code>truncated</code> e <code>status</code> antes de concluir que uma fila sumiu. O filtro atua sobre a amostra. Confira <code>sampled_at</code> para reconhecer leituras repetidas. Após 20 segundos sem atualização, a amostra fica indisponível.</aside>
+</section>
+<section id="broadway">
+<h2>Em qual etapa do Broadway as mensagens demoram?</h2>
+<p>Com Broadway e Telemetry disponíveis na inicialização, o CortexEx monitora os pipelines locais sem registrar mensagens, motivos de falha ou credenciais. A coleta funciona sem o RabbitMQ. Para correlacionar com o broker, configure a integração acima e mapeie o nome registrado do pipeline para a fila no mesmo vhost.</p>
+<pre><code>config :cortex_ex, :broadway_queues, %{MyApp.OrdersPipeline => "orders"}</code></pre>
+<pre><code>{"name":"broadway","arguments":{}}
+{"name":"broadway_metrics","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"broadway_diagnose","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"history","arguments":{"pipeline":"MyApp.OrdersPipeline","limit":20}}</code></pre>
+<ol>
+<li>Use <code>broadway</code> para descobrir o nome exato, a concorrência, a memória observada e a maior mailbox de cada estágio. A coleta acompanha até 20 pipelines com nomes em átomos. A inspeção cobre até oito grupos por tipo e 32 processos por grupo. Nomes personalizados ou limites atingidos podem produzir cobertura parcial.</li>
+<li>Compare sucessos e falhas em <code>broadway_metrics</code>. A janela inclui o segundo atual e os 59 anteriores, limitada ao tempo desde o início da coleta. Uma mensagem encaminhada ao batcher entra no total do pipeline só no resultado final. O reinício do pipeline zera os contadores.</li>
+<li>Os percentis p50, p95 e p99 usam até 128 observações recentes por etapa e chave dentro da janela. O processor mede uma mensagem e o batch processor mede um lote inteiro.</li>
+<li><code>broadway_diagnose</code> e <code>diagnose</code> sinalizam falhas, mailboxes a partir de 100 mensagens e p95 de pelo menos 500 ms com cinco ou mais amostras. Após dez segundos, uma fila com mensagens prontas e publicação acima das conclusões locais gera um alerta. Verifique os demais consumidores antes de atribuir o acúmulo a esse pipeline.</li>
+<li>Com o Flight Recorder ativo, filtre <code>history</code> por pipeline ou por fila. Compare os dados do consumidor, a profundidade da fila e o p95 HTTP. Janelas consecutivas podem se sobrepor.</li>
+</ol>
 </section>
 <section id="schedulers">
 <h2>Onde os schedulers gastam tempo?</h2>

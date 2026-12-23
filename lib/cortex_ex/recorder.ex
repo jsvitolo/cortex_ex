@@ -464,6 +464,7 @@ defmodule CortexEx.Recorder do
     }
 
     broker = Diagnostics.RabbitMQ.snapshot()
+    pipelines = Diagnostics.Broadway.snapshot(broker)
     postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
 
     alerts =
@@ -477,7 +478,8 @@ defmodule CortexEx.Recorder do
         else: alerts
 
     alerts =
-      Enum.map(Diagnostics.RabbitMQ.findings(broker), fn {_, finding} -> finding.type end) ++
+      Enum.map(Diagnostics.Broadway.findings(pipelines), fn {_, finding} -> finding.type end) ++
+        Enum.map(Diagnostics.RabbitMQ.findings(broker), fn {_, finding} -> finding.type end) ++
         alerts
 
     alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
@@ -496,6 +498,7 @@ defmodule CortexEx.Recorder do
        top_reductions: reductions,
        postgrex: postgres,
        rabbitmq: broker,
+       broadway: Diagnostics.Broadway.summary(pipelines),
        ets_tables: tables
      }, counters, gc, config_snapshot}
   end

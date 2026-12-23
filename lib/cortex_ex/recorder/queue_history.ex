@@ -28,6 +28,8 @@ defmodule CortexEx.Recorder.QueueHistory do
           at: sample.at,
           http_p95_ms: sample.metrics.http_p95_ms,
           rabbitmq: CortexEx.Diagnostics.RabbitMQ.summary(broker),
+          broadway:
+            Enum.filter(get_in(sample, [:broadway, :pipelines]) || [], &(&1.queue == name)),
           queue: queue
         }
       end

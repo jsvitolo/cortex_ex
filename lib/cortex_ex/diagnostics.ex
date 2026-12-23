@@ -3,7 +3,7 @@ defmodule CortexEx.Diagnostics do
 
   alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Memory, Postgrex, Supervisors}
 
-  alias CortexEx.Diagnostics.{RabbitMQ, VMConfig}
+  alias CortexEx.Diagnostics.{Broadway, RabbitMQ, VMConfig}
 
   @max_processes 10_000
   @supervisor_budget_ms 300
@@ -99,6 +99,7 @@ defmodule CortexEx.Diagnostics do
 
     config = VMConfig.report(config_start, config_end, vm)
     broker = RabbitMQ.snapshot()
+    pipelines = Broadway.snapshot(broker)
     postgres = Postgrex.pools(Postgrex.repos())
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
@@ -109,6 +110,7 @@ defmodule CortexEx.Diagnostics do
         handler_findings ++
         VMConfig.findings(config) ++
         RabbitMQ.findings(broker) ++
+        Broadway.findings(pipelines) ++
         Postgrex.findings(postgres.pools) ++
         Supervisors.findings(supervisors.supervisors) ++
         Ets.findings(ets_now, ets_before) ++
@@ -126,6 +128,7 @@ defmodule CortexEx.Diagnostics do
     |> Map.put(:coverage, coverage)
     |> Map.put(:postgrex, postgres)
     |> Map.put(:rabbitmq, RabbitMQ.summary(broker))
+    |> Map.put(:broadway, Broadway.summary(pipelines))
   end
 
   def vm_metrics(memory) do

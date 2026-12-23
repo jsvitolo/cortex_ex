@@ -129,7 +129,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `trace_calls`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -793,6 +793,50 @@ large or high-volume messages. Collection ends after 300 trace events, on
 target exit or at the deadline. Empty results can mean no matching calls.
 The tool depends on private OTP dispatch functions and refuses collection
 if required probes are missing.
+
+### Broadway consumer diagnostics
+
+CortexEx detects local [Broadway pipelines and Telemetry events](https://hexdocs.pm/broadway/Broadway.html)
+when the host application has Broadway and Telemetry available at startup.
+The integration is read-only and works independently of RabbitMQ. It keeps
+aggregate counts and duration samples without saving payloads, exceptions,
+producer options or context. Tested with Broadway 1.3.1.
+
+For optional broker correlation, configure RabbitMQ as below and map the
+registered pipeline name to an exact queue in that vhost in `runtime.exs`.
+
+```elixir
+config :cortex_ex, :broadway_queues, %{MyApp.OrdersPipeline => "orders"}
+```
+
+```jsonl
+{"name":"broadway","arguments":{}}
+{"name":"broadway_metrics","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"broadway_diagnose","arguments":{"pipeline":"MyApp.OrdersPipeline"}}
+{"name":"history","arguments":{"pipeline":"MyApp.OrdersPipeline","limit":20}}
+```
+
+- `broadway` shows configured concurrency, observed process count, summed
+  memory in bytes and largest mailbox per stage. Standard atom names are
+  supported. Discovery tracks up to 20 pipelines, inspecting eight groups
+  per stage type and 32 workers per group. Check `partial` for incomplete
+  coverage, including custom process names. Use names exactly as returned.
+- `broadway_metrics` counts outcomes over the current second and previous
+  59 seconds, or since tracking began. Forwarded messages count as processor
+  work and enter pipeline throughput only at their final outcome. These are
+  application outcomes, not confirmation of broker delivery. Percentiles
+  use the latest 128 observations per stage key inside that window. Processor
+  times are per message and batch processor times cover a whole batch.
+- `broadway_diagnose` and `diagnose` flag failures, mailbox lengths of 100
+  or more, and p95 of at least 500 ms with five or more samples. After ten
+  seconds, a mapped queue with ready messages and a publish rate above the
+  local completion rate prompts investigation. Check other consumers and
+  nodes before attributing backlog to one pipeline.
+- The flight recorder includes pipeline summaries and new alert types.
+  Filter `history` by `pipeline` or `rabbitmq_queue` to see the matching
+  queue, pipeline metrics and HTTP p95. Adjacent windows may overlap.
+  A missing observation appears as null. Restarting a pipeline resets its
+  counters.
 
 ### RabbitMQ queue diagnostics
 

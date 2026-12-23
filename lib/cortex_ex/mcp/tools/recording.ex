@@ -21,9 +21,10 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "history",
         :read,
-        "Recent samples with Telemetry handler counts, VM settings, container CPU and memory pressure, trends, PostgreSQL pools, heap growth, GC activity, RSS, ETS sizes, top processes by reductions and aggregate counts from explicit hot_spots inspections. Set rabbitmq_queue for queue history or repo for pool history, peak queue and HTTP p95 at that sample.",
+        "Recent samples with Telemetry handler counts, VM settings, container CPU and memory pressure, trends, PostgreSQL pools, heap growth, GC activity, RSS, ETS sizes, top processes by reductions and aggregate counts from explicit hot_spots inspections. Set pipeline for Broadway history, rabbitmq_queue for queue history or repo for pool history, peak queue and HTTP p95 at that sample.",
         %{
           limit: %{type: "integer", minimum: 1, maximum: 60, default: 10},
+          pipeline: %{type: "string", minLength: 1, description: "Exact Broadway pipeline name"},
           rabbitmq_queue: %{
             type: "string",
             minLength: 1,
@@ -53,7 +54,7 @@ defmodule CortexEx.MCP.Tools.Recording do
       tool(
         "wait_for_problem",
         :read,
-        "Wait for a new VM, mailbox, RabbitMQ, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
+        "Wait for a new VM, mailbox, Broadway, RabbitMQ, PostgreSQL queue, saturation or growth alert type while recording, including ETS and HTTP p95.",
         %{timeout_ms: %{type: "integer", minimum: 1, maximum: 30000, default: 15000}},
         &wait/1
       )
@@ -110,6 +111,40 @@ defmodule CortexEx.MCP.Tools.Recording do
       Map.has_key?(args, "partition") and
           (is_nil(repo) or not is_integer(partition) or partition < 0) ->
         {:error, "partition requires repo and a non-negative integer"}
+
+      Map.has_key?(args, "pipeline") ->
+        name = args["pipeline"]
+
+        if is_binary(name) and String.trim(name) != "" and is_nil(repo) and
+             not Map.has_key?(args, "rabbitmq_queue") do
+          with %{samples: samples} = history <- call({:history, limit}) do
+            rows =
+              for sample <- samples do
+                pipeline =
+                  Enum.find(get_in(sample, [:broadway, :pipelines]) || [], &(&1.name == name))
+
+                queue =
+                  if pipeline && pipeline.queue,
+                    do:
+                      Enum.find(
+                        get_in(sample, [:rabbitmq, :queues]) || [],
+                        &(&1.name == pipeline.queue)
+                      )
+
+                %{
+                  id: sample.id,
+                  at: sample.at,
+                  http_p95_ms: sample.metrics.http_p95_ms,
+                  pipeline: pipeline,
+                  queue: queue
+                }
+              end
+
+            %{history | samples: rows, trend: nil}
+          end
+        else
+          {:error, "pipeline requires an exact name without repo or rabbitmq_queue"}
+        end
 
       Map.has_key?(args, "rabbitmq_queue") ->
         name = args["rabbitmq_queue"]

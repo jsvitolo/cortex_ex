@@ -22,6 +22,7 @@ defmodule CortexEx.Application do
         CortexEx.TelemetryTracker,
         CortexEx.Diagnostics.Cache,
         CortexEx.Diagnostics.RabbitMQ,
+        CortexEx.BroadwayTracker,
         CortexEx.Recorder,
         CortexEx.Users.Cache,
         CortexEx.Cluster,
