@@ -34,6 +34,7 @@ defmodule CortexEx.MixProject do
     [
       {:plug, "~> 1.14"},
       {:bandit, "~> 1.0", only: :test},
+      {:broadway, "~> 1.3", only: :test},
       {:jason, "~> 1.4"},
       {:joken, "~> 2.6"},
       {:ecto_sql, "~> 3.10", optional: true},

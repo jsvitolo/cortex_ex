@@ -299,6 +299,7 @@ defmodule CortexEx.Recorder do
       delta: metric_delta(first, last),
       ets_deltas: Trends.table_deltas(first, last),
       pool_deltas: Trends.pool_deltas(first, last),
+      rabbitmq_deltas: CortexEx.Recorder.QueueHistory.deltas(first, last),
       hot_spots_delta: hot_spots_delta(first, last),
       trends: last.trends
     }
@@ -462,6 +463,8 @@ defmodule CortexEx.Recorder do
       http_p95_ms: http_p95()
     }
 
+    broker = Diagnostics.RabbitMQ.snapshot()
+    pipelines = Diagnostics.Broadway.snapshot(broker)
     postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
 
     alerts =
@@ -473,6 +476,11 @@ defmodule CortexEx.Recorder do
       if Enum.any?(postgres.pools, &(&1.status == :queued)),
         do: [:pool_queue | alerts],
         else: alerts
+
+    alerts =
+      Enum.map(Diagnostics.Broadway.findings(pipelines), fn {_, finding} -> finding.type end) ++
+        Enum.map(Diagnostics.RabbitMQ.findings(broker), fn {_, finding} -> finding.type end) ++
+        alerts
 
     alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
 
@@ -489,6 +497,8 @@ defmodule CortexEx.Recorder do
        rss_source: native.source,
        top_reductions: reductions,
        postgrex: postgres,
+       rabbitmq: broker,
+       broadway: Diagnostics.Broadway.summary(pipelines),
        ets_tables: tables
      }, counters, gc, config_snapshot}
   end

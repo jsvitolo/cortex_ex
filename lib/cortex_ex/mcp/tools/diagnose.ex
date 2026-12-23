@@ -20,6 +20,7 @@ defmodule CortexEx.MCP.Tools.Diagnose do
         Checks VM and cgroup limits, observed throttling and OOM events when available.
         Includes memory categories, RSS when available, sampled GC activity and recorded heap trends. Never forces GC.
         Checks local Ecto PostgreSQL checkout queues without querying the database.
+        Includes local Broadway failures and stage pressure, plus configured RabbitMQ queues and broker alarms.
         Returns ranked findings, evidence and next steps.
         Correlates findings with recent HTTP latency, errors, slow telemetry events,
         matching process logs and local Oban queue activity when available.
