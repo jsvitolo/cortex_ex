@@ -121,15 +121,45 @@ defmodule CortexEx.PrometheusTest do
     end
   end
 
+  defp all_metrics do
+    Map.new(
+      ~w(memory_bytes binary_bytes ets_bytes process_bytes rss_bytes container_memory_bytes processes ports atoms run_queue max_mailbox telemetry_registrations gc_collections gc_reclaimed_bytes http_p95_ms)a,
+      &{&1, 1}
+    )
+  end
+
+  test "packaged rules and dashboard only reference exported metrics, known diagnostics and MCP tools" do
+    priv = :code.priv_dir(:cortex_ex)
+    rules = File.read!(Path.join(priv, "prometheus/alerts.yml"))
+    dashboard = File.read!(Path.join(priv, "grafana/cortex_ex.json")) |> Jason.decode!()
+
+    queries =
+      for panel <- dashboard["panels"],
+          target <- Map.get(panel, "targets", []),
+          do: target["expr"]
+
+    assert queries != []
+
+    names = Prometheus.render(%{sample(1) | metrics: all_metrics()}) |> series()
+    metrics = MapSet.new(names, fn name -> hd(String.split(name, "{")) end)
+
+    for query <- [rules | queries], [metric] <- Regex.scan(~r/cortex_ex_[a-z0-9_]+/, query) do
+      assert metric in metrics
+    end
+
+    for [_, type] <- Regex.scan(~r/type="([a-z_]+)"/, rules) do
+      assert ~s(cortex_ex_diagnostic_active{type="#{type}"}) in names
+    end
+
+    tools = MapSet.new(CortexEx.MCP.Tools.list_all(), & &1.name)
+    hints = Regex.scan(~r/mcp_tools: "([^"]+)"/, rules)
+    assert length(hints) == length(Regex.scan(~r/- alert: /, rules))
+    for [_, list] <- hints, tool <- String.split(list, ", "), do: assert(tool in tools)
+  end
+
   test "series stay bounded under churn, including unknown and repeated alerts" do
     full = sample(1000)
-
-    metrics =
-      Map.new(
-        ~w(memory_bytes binary_bytes ets_bytes process_bytes rss_bytes container_memory_bytes processes ports atoms run_queue max_mailbox telemetry_registrations gc_collections gc_reclaimed_bytes http_p95_ms)a,
-        &{&1, 1}
-      )
-
+    metrics = all_metrics()
     body = Prometheus.render(%{full | metrics: metrics})
     names = series(body)
     assert length(names) == 61

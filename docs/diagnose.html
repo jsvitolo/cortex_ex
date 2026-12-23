@@ -306,6 +306,12 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Monitore também <code>up</code>. Uma amostra expirada, ausente ou com o recorder parado retorna apenas <code>cortex_ex_recorder_sample_fresh 0</code>. Verifique a cobertura de cada integração. O valor zero de um diagnóstico indica que o recorder não o relatou naquela coleta. Pode faltar histórico para detectar uma tendência.</p>
 <p>O exportador limita cada alvo a 61 séries. O único rótulo é <code>type</code>, com 33 valores fixos. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
 <p>O Prometheus guarda a evolução dos agregados. Para investigar um incidente depois de um reinício, ainda pode ser necessário preservar snapshots selecionados, erros, pilhas e contexto de requisições com retenção e acesso próprios.</p>
+<h3 id="alertas-prometheus">Como configurar os alertas</h3>
+<p>Use o job dedicado <code>cortex_ex</code>. Copie apenas <a href="../priv/prometheus/alerts.yml">alerts.yml</a> para o servidor e adicione o caminho à lista <code>rule_files</code> em <code>prometheus.yml</code>. Confira a configuração com <code>promtool check config</code> antes de recarregar. Consulte o <a href="../README.md#prometheus-alerts-and-grafana-dashboard">guia de instalação</a> para personalizar o job e testar as regras.</p>
+<p>Das 21 regras, 18 avaliam diagnósticos em alvos com coleta válida. As demais distinguem o desaparecimento de todo o job, a falha de coleta de uma instância e a ausência de amostras recentes. As regras são avaliadas a cada 30 segundos. O Alertmanager controla o envio de notificações.</p>
+<p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
+<h3 id="grafana">Como investigar no Grafana</h3>
+<p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
 </section>
 
 <section id="telemetry">

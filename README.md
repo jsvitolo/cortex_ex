@@ -1148,6 +1148,74 @@ Use MCP to identify affected entities. Prometheus retains sampled aggregates
 according to its own retention policy. It cannot reconstruct a snapshot,
 stack trace, error payload, individual request or an event between scrapes.
 
+### Prometheus alerts and Grafana dashboard
+
+The package ships [21 alert rules](priv/prometheus/alerts.yml), their
+[promtool tests](priv/prometheus/alerts_test.yml) and an
+[importable dashboard](priv/grafana/cortex_ex.json). To locate the assets in
+an installed application, run `Application.app_dir(:cortex_ex, "priv")`.
+Copy the files to your monitoring environment. Installing CortexEx does not
+modify Prometheus, Grafana or Alertmanager.
+
+#### Enable alerts
+
+1. Use the dedicated `cortex_ex` scrape job above. If you rename it, change
+   every `job="cortex_ex"` matcher in the rules and select that job in Grafana.
+   Reserve `type` for the exporter's diagnostic label.
+2. Copy **only** `alerts.yml` into the Prometheus rules directory. Add the
+   following entry to the top-level `rule_files` list in `prometheus.yml`.
+
+```yaml
+rule_files:
+  - /etc/prometheus/cortex_ex/alerts.yml
+```
+
+3. Check the configuration with `promtool check config /etc/prometheus/prometheus.yml`,
+   reload Prometheus and check the CortexEx group under Alerts. For notifications,
+   configure your own Alertmanager receivers and routes. The annotations
+   `summary` and `mcp_tools` provide context and suggested investigation tools.
+   An alert never invokes MCP automatically.
+
+The group evaluates every 30 seconds. The 18 diagnostic rules require both
+a successful scrape and a fresh sample on the same target. They cover memory,
+VM limits, queues, ETS, PostgreSQL, RabbitMQ, Broadway and HTTP. A separate
+set of three rules distinguishes these failures:
+
+| Alert | Condition | Hold |
+|---|---|---|
+| `CortexExJobMissing` | No target in the job has an `up` series | 3 min |
+| `CortexExTargetDown` | A target fails to scrape | 2 min |
+| `CortexExRecorderUnavailable` | Scrapes succeed but the freshness gauge is missing or zero | 2 min |
+
+The job-level rule cannot identify one vanished discovery target while other
+nodes remain. Optional integration coverage alone never pages. An absent
+diagnostic may mean the integration is disabled. A flag can also refer to
+different entities in consecutive samples. Use MCP to identify the affected
+queues or processes. For a shared broker, group notifications by broker
+and alert name using your deployment's stable target labels.
+
+Edit a local copy to adjust `for` and `severity` for your workload. A flag
+must remain active throughout the hold. For example, a brief mailbox spike
+does not fire `CortexExLongMailbox`. Numeric detection thresholds belong to
+the recorder. Test the bundled defaults from the repository root:
+
+```sh
+cd priv/prometheus
+promtool check rules alerts.yml
+promtool test rules alerts_test.yml
+```
+
+#### Import the dashboard
+
+In Grafana, use **Dashboards → New → Import**, upload `priv/grafana/cortex_ex.json`
+and map **Prometheus** to the data source scraping CortexEx. Select the scrape
+job and one instance. The dashboard requires the exporter only. Its 23 panels
+include freshness, the diagnostic timeline, VM and GC pressure, HTTP latency,
+pools and messaging. Empty panels may indicate unavailable observations.
+The timeline displays only conditions seen during the selected time range,
+including signals that cleared before an alert fired. It uses the original
+exporter metrics, so no additional recording rules are required.
+
 ### Flight recorder
 
 Recording is off by default. To start on application boot, use

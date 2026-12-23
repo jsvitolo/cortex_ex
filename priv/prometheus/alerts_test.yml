@@ -1,0 +1,425 @@
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+tests:
+  - name: Sustained diagnostics fire and recover
+    interval: 30s
+    input_series:
+      - series: 'up{job="cortex_ex",instance="node-a"}'
+        values: '1x10'
+      - series: 'cortex_ex_recorder_sample_fresh{job="cortex_ex",instance="node-a"}'
+        values: '1x10'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="memory_growth"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="container_memory_pressure"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="binary_growth"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="atom_table"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="process_count"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="run_queue"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="long_mailbox"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="mailbox_growth"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="ets_growth"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="pool_saturation"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="pool_queue_growth"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="rabbitmq_no_consumers"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="rabbitmq_backlog"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="rabbitmq_unacknowledged"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="rabbitmq_resource_alarm"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="broadway_failures"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="broadway_latency"}'
+        values: '1x7 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="http_latency_growth"}'
+        values: '1x7 0x2'
+    alert_rule_test:
+      - alertname: CortexExMemoryGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExMemoryGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: memory_growth, severity: warning}
+            exp_annotations:
+              summary: "BEAM memory keeps growing. Compare successive snapshots before assuming a leak."
+              mcp_tools: "memory_breakdown, heap_growth"
+      - alertname: CortexExMemoryGrowth
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExContainerMemoryPressure
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExContainerMemoryPressure
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: container_memory_pressure, severity: critical}
+            exp_annotations:
+              summary: "Container memory usage is approaching its limit. Compare RSS with BEAM memory."
+              mcp_tools: "vm_config, native_memory"
+      - alertname: CortexExContainerMemoryPressure
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExBinaryGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExBinaryGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: binary_growth, severity: warning}
+            exp_annotations:
+              summary: "Binary memory keeps growing. Inspect references held by long-lived processes."
+              mcp_tools: "memory_breakdown, binary_leak"
+      - alertname: CortexExBinaryGrowth
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExAtomLimit
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExAtomLimit
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: atom_table, severity: critical}
+            exp_annotations:
+              summary: "The atom table is approaching its limit. Check dynamic atom creation."
+              mcp_tools: "diagnose, history"
+      - alertname: CortexExAtomLimit
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExProcessLimit
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExProcessLimit
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: process_count, severity: critical}
+            exp_annotations:
+              summary: "Process count is approaching the VM limit. Check process growth."
+              mcp_tools: "diagnose, history"
+      - alertname: CortexExProcessLimit
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRunQueue
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExRunQueue
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: run_queue, severity: warning}
+            exp_annotations:
+              summary: "The scheduler run queue remains elevated. Inspect CPU pressure."
+              mcp_tools: "diagnose, vm_config"
+      - alertname: CortexExRunQueue
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExLongMailbox
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExLongMailbox
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: long_mailbox, severity: warning}
+            exp_annotations:
+              summary: "A sampled mailbox remains congested. Inspect the largest queues."
+              mcp_tools: "snapshot, process_info"
+      - alertname: CortexExLongMailbox
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExMailboxGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExMailboxGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: mailbox_growth, severity: critical}
+            exp_annotations:
+              summary: "Sampled mailboxes keep growing. Compare queue depth across snapshots."
+              mcp_tools: "history, process_info"
+      - alertname: CortexExMailboxGrowth
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExEtsGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExEtsGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: ets_growth, severity: warning}
+            exp_annotations:
+              summary: "An ETS table keeps growing. Check retention and ownership."
+              mcp_tools: "ets_tables, ets_table"
+      - alertname: CortexExEtsGrowth
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExPoolSaturation
+        eval_time: 30s
+        exp_alerts: []
+      - alertname: CortexExPoolSaturation
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: pool_saturation, severity: critical}
+            exp_annotations:
+              summary: "A PostgreSQL pool has waiters and no ready connections. Inspect checkout pressure."
+              mcp_tools: "postgrex, history"
+      - alertname: CortexExPoolSaturation
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExPoolQueueGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExPoolQueueGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: pool_queue_growth, severity: warning}
+            exp_annotations:
+              summary: "PostgreSQL checkout queues keep growing. Compare pool partitions."
+              mcp_tools: "postgrex, history"
+      - alertname: CortexExPoolQueueGrowth
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQNoConsumers
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExRabbitMQNoConsumers
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: rabbitmq_no_consumers, severity: critical}
+            exp_annotations:
+              summary: "A queue has pending work and no consumers. Check consumer availability."
+              mcp_tools: "rabbitmq_diagnose, broadway_diagnose"
+      - alertname: CortexExRabbitMQNoConsumers
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQBacklog
+        eval_time: 150s
+        exp_alerts: []
+      - alertname: CortexExRabbitMQBacklog
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: rabbitmq_backlog, severity: warning}
+            exp_annotations:
+              summary: "Publishing exceeds delivery on a queue with pending work. Check consumer throughput."
+              mcp_tools: "rabbitmq_diagnose, broadway_metrics"
+      - alertname: CortexExRabbitMQBacklog
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQUnacknowledged
+        eval_time: 150s
+        exp_alerts: []
+      - alertname: CortexExRabbitMQUnacknowledged
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: rabbitmq_unacknowledged, severity: warning}
+            exp_annotations:
+              summary: "Unacknowledged deliveries remain elevated. Check processing time and prefetch."
+              mcp_tools: "rabbitmq_diagnose, broadway_metrics"
+      - alertname: CortexExRabbitMQUnacknowledged
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQResourceAlarm
+        eval_time: 30s
+        exp_alerts: []
+      - alertname: CortexExRabbitMQResourceAlarm
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: rabbitmq_resource_alarm, severity: critical}
+            exp_annotations:
+              summary: "A RabbitMQ resource alarm is active. Check broker memory and disk capacity."
+              mcp_tools: "rabbitmq_diagnose"
+      - alertname: CortexExRabbitMQResourceAlarm
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExBroadwayFailures
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExBroadwayFailures
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: broadway_failures, severity: critical}
+            exp_annotations:
+              summary: "Broadway reports persistent processing failures. Inspect retries and failed batches."
+              mcp_tools: "broadway_diagnose, broadway_metrics"
+      - alertname: CortexExBroadwayFailures
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExBroadwayLatency
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExBroadwayLatency
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: broadway_latency, severity: warning}
+            exp_annotations:
+              summary: "Broadway stage latency remains elevated. Inspect slow stages."
+              mcp_tools: "broadway_metrics, broadway_diagnose"
+      - alertname: CortexExBroadwayLatency
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExHttpLatencyGrowth
+        eval_time: 90s
+        exp_alerts: []
+      - alertname: CortexExHttpLatencyGrowth
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, type: http_latency_growth, severity: warning}
+            exp_annotations:
+              summary: "HTTP p95 keeps growing. Compare request latency with pool pressure."
+              mcp_tools: "history, slow_requests"
+      - alertname: CortexExHttpLatencyGrowth
+        eval_time: 4m
+        exp_alerts: []
+  - name: Stale, missing and failed scrapes are distinct and isolated by target
+    interval: 30s
+    input_series:
+      - series: 'up{job="cortex_ex",instance="node-a"}'
+        values: '1x9'
+      - series: 'cortex_ex_recorder_sample_fresh{job="cortex_ex",instance="node-a"}'
+        values: '0x6 1x2'
+      - series: 'up{job="cortex_ex",instance="node-b"}'
+        values: '0x6 1x2'
+      - series: 'cortex_ex_recorder_sample_fresh{job="cortex_ex",instance="node-b"}'
+        values: '1x9'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="long_mailbox"}'
+        values: '1x6 0x2'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-b",type="long_mailbox"}'
+        values: '1x6 0x2'
+    alert_rule_test:
+      - alertname: CortexExTargetDown
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-b, severity: critical}
+            exp_annotations:
+              summary: "Prometheus cannot scrape this node. Check connectivity, TLS and the scrape token."
+              mcp_tools: "cluster"
+      - alertname: CortexExTargetDown
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExRecorderUnavailable
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, severity: critical}
+            exp_annotations:
+              summary: "Scrapes succeed but recorder samples are stale or missing. Check recording status."
+              mcp_tools: "record, history"
+      - alertname: CortexExRecorderUnavailable
+        eval_time: 4m
+        exp_alerts: []
+      - alertname: CortexExLongMailbox
+        eval_time: 3m
+        exp_alerts: []
+  - name: Successful scrape without the recorder metric
+    interval: 30s
+    input_series:
+      - series: 'up{job="cortex_ex",instance="node-a"}'
+        values: '1x6'
+    alert_rule_test:
+      - alertname: CortexExRecorderUnavailable
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, instance: node-a, severity: critical}
+            exp_annotations:
+              summary: "Scrapes succeed but recorder samples are stale or missing. Check recording status."
+              mcp_tools: "record, history"
+  - name: Only unrelated jobs exist
+    interval: 30s
+    input_series:
+      - series: 'up{job="other",instance="node-a"}'
+        values: '1x8'
+    alert_rule_test:
+      - alertname: CortexExJobMissing
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: {job: cortex_ex, severity: critical}
+            exp_annotations:
+              summary: "No CortexEx scrape targets are visible. Check discovery and the job name."
+              mcp_tools: "cluster"
+  - name: Short spike, disabled integrations and unrelated targets
+    interval: 30s
+    input_series:
+      - series: 'up{job="cortex_ex",instance="node-a"}'
+        values: '1x8'
+      - series: 'cortex_ex_recorder_sample_fresh{job="cortex_ex",instance="node-a"}'
+        values: '1x8'
+      - series: 'cortex_ex_diagnostic_active{job="cortex_ex",instance="node-a",type="long_mailbox"}'
+        values: '1 0x7'
+      - series: 'cortex_ex_broadway_complete{job="cortex_ex",instance="node-a"}'
+        values: '0x8'
+      - series: 'cortex_ex_rabbitmq_complete{job="cortex_ex",instance="node-a"}'
+        values: '0x8'
+      - series: 'up{job="other",instance="node-a"}'
+        values: '0x8'
+    alert_rule_test:
+      - alertname: CortexExJobMissing
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExTargetDown
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRecorderUnavailable
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExMemoryGrowth
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExContainerMemoryPressure
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExBinaryGrowth
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExAtomLimit
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExProcessLimit
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRunQueue
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExLongMailbox
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExMailboxGrowth
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExEtsGrowth
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExPoolSaturation
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExPoolQueueGrowth
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQNoConsumers
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQBacklog
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQUnacknowledged
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExRabbitMQResourceAlarm
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExBroadwayFailures
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExBroadwayLatency
+        eval_time: 3m
+        exp_alerts: []
+      - alertname: CortexExHttpLatencyGrowth
+        eval_time: 3m
+        exp_alerts: []

@@ -51,7 +51,7 @@ defmodule CortexEx.MixProject do
     [
       licenses: ["MIT"],
       links: %{"GitHub" => @source_url},
-      files: ~w(lib mix.exs README.md LICENSE)
+      files: ~w(lib priv/prometheus priv/grafana mix.exs README.md) ++ Path.wildcard("LICENSE")
     ]
   end
 
