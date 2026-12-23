@@ -116,7 +116,7 @@ defmodule CortexEx.PrometheusTest do
     for line <- String.split(text, "\n", trim: true), not String.starts_with?(line, "#") do
       [name, value] = String.split(line, " ")
       assert {_, ""} = Float.parse(value)
-      assert name =~ ~r/^cortex_ex_[a-z0-9_]+(\{type="[a-z_]+"\})?$/
+      assert name =~ ~r/^cortex_ex_[a-z0-9_]+(\{(?:type|operation)="[a-z_]+"\})?$/
       name
     end
   end
@@ -140,7 +140,13 @@ defmodule CortexEx.PrometheusTest do
 
     assert queries != []
 
-    names = Prometheus.render(%{sample(1) | metrics: all_metrics()}) |> series()
+    Application.put_env(:cortex_ex, :prometheus, operations: %{"demo" => {:job, "Demo"}})
+    CortexEx.TelemetryTracker.record([:oban, :job, :stop], %{duration: 123}, %{worker: "Demo"})
+    cache = :ets.new(:metrics, [])
+    Prometheus.publish(cache, %{sample(1) | metrics: all_metrics()}, 0, 1000)
+    [{:sample, _, body}] = :ets.lookup(cache, :sample)
+    names = series(body)
+    assert length(names) == 66
     metrics = MapSet.new(names, fn name -> hd(String.split(name, "{")) end)
 
     for query <- [rules | queries], [metric] <- Regex.scan(~r/cortex_ex_[a-z0-9_]+/, query) do

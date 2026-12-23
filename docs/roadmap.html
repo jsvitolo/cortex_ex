@@ -317,12 +317,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="telemetry_metrics" data-p="Alta">
 <summary><span class="num">M06</span><span class="title"><code>telemetry_metrics</code><b>Percentis por operação</b><span class="question">Qual operação piorou na cauda da distribuição?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read_data</span><a href="#telemetry_metrics">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read_data</span><a href="diagnose.html#operacoes">Guia de uso</a><a href="#telemetry_metrics">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Agregar p50, p95, p99, máximo, erros e volume por rota, query normalizada, job e chamada HTTP.</p></div>
 <div><b>Dependências e cuidados</b><p>Reusar eventos do tracker. Normalizar unidades e limitar cardinalidade e retenção.</p></div>
 <div><b>Como validar</b><p>Comparar com amostra de distribuição conhecida. Informar janelas vazias e amostras pequenas.</p></div>
 </div>
+<div class="example">Exemplo de uso</div><pre><code>{"name":"telemetry_metrics","arguments":{"mode":"operations","window_seconds":60,"limit":20}}</code></pre>
 
 </div>
 </details>
@@ -451,7 +452,7 @@ footer{padding:30px 0;font-size:14px}
 <div class="meta"><span>Complexidade · Média</span><span>Acesso · token Bearer dedicado</span><a href="diagnose.html#prometheus">Guia de uso</a><a href="#prometheus">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Exportar métricas agregadas e diagnósticos em <code>/cortex_ex/metrics</code>. Usar o histórico do Prometheus para tendências e avaliar no <a href="#persistence">M16</a> a retenção de evidências detalhadas de incidentes.</p></div>
-<div><b>Dependências e cuidados</b><p>Reutilizar a amostra do Flight Recorder. Limitar a 61 séries por alvo e 33 tipos fixos de diagnóstico. Evitar identificadores e nomes dinâmicos nos rótulos.</p></div>
+<div><b>Dependências e cuidados</b><p>Reutilizar a amostra do Flight Recorder. Limitar a 61 séries por alvo por padrão e até 101 com operações configuradas. Evitar identificadores e nomes dinâmicos nos rótulos.</p></div>
 <div><b>Como validar</b><p>Validar a exposição com promtool, comparar a cardinalidade com uma e mil entidades e verificar o comportamento sem credenciais e com amostra expirada.</p></div>
 </div>
 </div>
@@ -472,7 +473,7 @@ footer{padding:30px 0;font-size:14px}
 <div class="body">
 <div class="meta"><span>Complexidade · Média</span><a href="diagnose.html#grafana">Guia de uso</a><a href="#grafana">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>23 painéis com linha do tempo, recursos da VM, HTTP, bancos e mensageria.</p></div>
+<div><b>Escopo</b><p>28 painéis com percentis por operação, linha do tempo, recursos da VM, HTTP, bancos e mensageria.</p></div>
 <div><b>Dependências e cuidados</b><p>Selecionar um nó por vez e verificar cobertura antes de interpretar dados ausentes.</p></div>
 <div><b>Como validar</b><p>Importar o JSON no Grafana e executar as consultas contra a fonte Prometheus selecionada.</p></div>
 </div>

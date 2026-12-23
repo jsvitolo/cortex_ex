@@ -2,6 +2,8 @@ defmodule CortexEx.TelemetryTracker do
   @moduledoc false
   use GenServer
 
+  alias CortexEx.TelemetryOperations
+
   @max_size 2000
   @handler_id :cortex_ex_telemetry_tracker
 
@@ -14,6 +16,9 @@ defmodule CortexEx.TelemetryTracker do
     [:phoenix, :live_view, :handle_params, :stop],
     [:phoenix, :live_view, :handle_event, :stop],
     [:phoenix, :router_dispatch, :stop],
+    [:phoenix, :router_dispatch, :exception],
+    [:finch, :request, :stop],
+    [:finch, :request, :exception],
     [:ecto, :repo, :query],
     [:oban, :job, :stop],
     [:oban, :job, :exception]
@@ -71,6 +76,11 @@ defmodule CortexEx.TelemetryTracker do
   """
   def get_slow_requests(threshold_ms \\ 500) do
     GenServer.call(__MODULE__, {:slow_requests, threshold_ms})
+  end
+
+  @doc false
+  def operation_sample(prefix, seconds) do
+    GenServer.call(__MODULE__, {:operation_sample, prefix, seconds}, 100)
   end
 
   def clear do
@@ -131,6 +141,18 @@ defmodule CortexEx.TelemetryTracker do
     {:reply, :ok, %{state | attached?: false}}
   end
 
+  def handle_call({:operation_sample, prefix, seconds}, _, state) do
+    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+
+    samples =
+      for e <- filter_by_event(recent, normalize_filter(prefix)),
+          e.operation != nil,
+          do: e.operation
+
+    {:reply, {samples, length(recent) == state.max_size}, state}
+  end
+
   def handle_call({:get_metrics, event_filter, limit}, _from, state) do
     filter = normalize_filter(event_filter)
 
@@ -138,6 +160,7 @@ defmodule CortexEx.TelemetryTracker do
       state.events
       |> filter_by_event(filter)
       |> Enum.take(limit)
+      |> Enum.map(&Map.delete(&1, :operation))
 
     {:reply, result, state}
   end
@@ -174,6 +197,14 @@ defmodule CortexEx.TelemetryTracker do
   @impl true
   def handle_cast({:record, event_name, measurements, metadata}, state) do
     entry = build_entry(event_name, measurements, metadata)
+    store_event(state, entry)
+  end
+
+  def handle_cast({:projected, name, operation}, state) do
+    store_event(state, compact(name, operation))
+  end
+
+  defp store_event(state, entry) do
     events = [entry | state.events] |> Enum.take(state.max_size)
     {:noreply, %{state | events: events}}
   end
@@ -185,7 +216,25 @@ defmodule CortexEx.TelemetryTracker do
   # crashes the emitting process.
   def handle_event(event_name, measurements, metadata, _config) do
     try do
-      GenServer.cast(__MODULE__, {:record, event_name, measurements, metadata})
+      # Keep request/response bodies and exception stacks out of the tracker mailbox.
+      case event_name do
+        [:finch, :request, _] ->
+          project_event(event_name, measurements, metadata)
+
+        [:phoenix, :router_dispatch, :exception] ->
+          project_event(event_name, measurements, metadata)
+
+        [:ecto, :repo, :query] ->
+          record(event_name, measurements, metadata)
+
+        _ ->
+          if List.last(event_name) == :query do
+            result = if match?({:error, _}, metadata[:result]), do: {:error, nil}
+            record(event_name, measurements, %{query: metadata[:query], result: result})
+          else
+            record(event_name, measurements, metadata)
+          end
+      end
     catch
       _, _ -> :ok
     end
@@ -194,6 +243,11 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   # -- Private helpers --
+
+  defp project_event(name, m, meta) do
+    operation = TelemetryOperations.project(name, m, meta)
+    GenServer.cast(__MODULE__, {:projected, name, operation})
+  end
 
   defp telemetry_available? do
     Code.ensure_loaded?(:telemetry) and function_exported?(:telemetry, :attach_many, 4)
@@ -206,12 +260,20 @@ defmodule CortexEx.TelemetryTracker do
     do_detach()
 
     try do
-      :telemetry.attach_many(
-        @handler_id,
-        @default_events,
-        &__MODULE__.handle_event/4,
-        %{}
-      )
+      extra =
+        for prefix <- Application.get_env(:cortex_ex, :ecto_telemetry_prefixes, []),
+            is_list(prefix),
+            prefix != [],
+            Enum.all?(prefix, &is_atom/1),
+            do: prefix ++ [:query]
+
+      :ok =
+        :telemetry.attach_many(
+          @handler_id,
+          Enum.uniq(@default_events ++ extra),
+          &__MODULE__.handle_event/4,
+          %{}
+        )
 
       %{state | attached?: true}
     rescue
@@ -236,16 +298,44 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   defp build_entry(event_name, measurements, metadata) do
+    name = Enum.map(List.wrap(event_name), &to_atom_safe/1)
+    operation = TelemetryOperations.project(name, measurements, metadata)
+
+    if List.last(name) == :query and name != [:ecto, :repo, :query] do
+      compact(name, operation)
+    else
+      %{
+        name: name,
+        operation: operation,
+        measurements: sanitize_measurements(measurements),
+        metadata: sanitize_metadata(metadata),
+        timestamp: DateTime.utc_now()
+      }
+    end
+  end
+
+  defp compact(name, operation) do
+    {m, meta} =
+      case operation do
+        nil -> {%{}, %{}}
+        {{_, key}, duration, failed} -> {%{duration: duration}, %{operation: key, failed: failed}}
+      end
+
     %{
-      name: Enum.map(List.wrap(event_name), &to_atom_safe/1),
-      measurements: sanitize_measurements(measurements),
-      metadata: sanitize_metadata(metadata),
+      name: name,
+      operation: operation,
+      measurements: m,
+      metadata: meta,
       timestamp: DateTime.utc_now()
     }
   end
 
-  defp to_atom_safe(v) when is_atom(v), do: v
-  defp to_atom_safe(v) when is_binary(v), do: String.to_atom(v)
+  defp to_atom_safe(v) when is_binary(v) do
+    String.to_existing_atom(v)
+  rescue
+    ArgumentError -> v
+  end
+
   defp to_atom_safe(v), do: v
 
   defp sanitize_measurements(m) when is_map(m), do: m
@@ -303,7 +393,7 @@ defmodule CortexEx.TelemetryTracker do
   defp normalize_filter(filter) when is_binary(filter) do
     filter
     |> String.split([".", "/", " "], trim: true)
-    |> Enum.map(&String.to_atom/1)
+    |> Enum.map(&to_atom_safe/1)
   end
 
   defp normalize_filter(filter) when is_atom(filter), do: [filter]
@@ -356,27 +446,12 @@ defmodule CortexEx.TelemetryTracker do
 
   defp http_event?(_), do: false
 
-  # Total duration for Ecto events is the sum of queue/query/decode times.
-  # Fall back to :duration if present.
-  defp total_duration_native(m) when is_map(m) do
-    explicit = Map.get(m, :total_time) || Map.get(m, :duration)
-
-    cond do
-      is_integer(explicit) ->
-        explicit
-
-      true ->
-        [:queue_time, :query_time, :decode_time, :idle_time]
-        |> Enum.reduce(0, fn k, acc ->
-          case Map.get(m, k) do
-            v when is_integer(v) -> acc + v
-            _ -> acc
-          end
-        end)
+  defp total_duration_native(m) do
+    case TelemetryOperations.query_time(m) do
+      n when is_integer(n) -> n
+      _ -> 0
     end
   end
-
-  defp total_duration_native(_), do: 0
 
   defp native_duration(m) when is_map(m) do
     case Map.get(m, :duration) do
