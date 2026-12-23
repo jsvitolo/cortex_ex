@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -304,7 +304,7 @@ cortex_ex_diagnostic_active{type="pool_saturation"} == 1
 cortex_ex_diagnostic_active{type="rabbitmq_no_consumers"} == 1
 cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Monitore também <code>up</code>. Uma amostra expirada, ausente ou com o recorder parado retorna apenas <code>cortex_ex_recorder_sample_fresh 0</code>. Verifique a cobertura de cada integração. O valor zero de um diagnóstico indica que o recorder não o relatou naquela coleta. Pode faltar histórico para detectar uma tendência.</p>
-<p>O exportador limita cada alvo a 61 séries. O único rótulo é <code>type</code>, com 33 valores fixos. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
+<p>O limite padrão é de 61 séries por alvo, com 33 valores fixos de <code>type</code>. Até oito nomes de operação configurados podem acrescentar 40 séries, totalizando 101. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
 <p>O Prometheus guarda a evolução dos agregados. Para investigar um incidente depois de um reinício, ainda pode ser necessário preservar snapshots selecionados, erros, pilhas e contexto de requisições com retenção e acesso próprios.</p>
 <h3 id="alertas-prometheus">Como configurar os alertas</h3>
 <p>Use o job dedicado <code>cortex_ex</code>. Copie apenas <a href="../priv/prometheus/alerts.yml">alerts.yml</a> para o servidor e adicione o caminho à lista <code>rule_files</code> em <code>prometheus.yml</code>. Confira a configuração com <code>promtool check config</code> antes de recarregar. Consulte o <a href="../README.md#prometheus-alerts-and-grafana-dashboard">guia de instalação</a> para personalizar o job e testar as regras.</p>
@@ -312,6 +312,16 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
 <h3 id="grafana">Como investigar no Grafana</h3>
 <p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
+</section>
+
+<section id="operacoes">
+<h2>Percentis por operação</h2>
+<p>Com acesso <code>read_data</code>, use <code>telemetry_metrics</code> em modo <code>operations</code> para ordenar operações por P95. Sem esse modo, a ferramenta continua retornando eventos recentes.</p>
+<pre><code>{"name":"telemetry_metrics","arguments":{"mode":"operations","window_seconds":60,"limit":20}}
+{"name":"telemetry_metrics","arguments":{"mode":"operations","event":"phoenix.router_dispatch"}}</code></pre>
+<p>Compare P50, P95, P99 e máximo em milissegundos com <code>count</code> e <code>errors</code>. O agrupamento usa método e rota Phoenix, identificação da query Ecto normalizada, worker Oban ou método e operação Finch. O relatório não contém SQL, argumentos de jobs ou URLs de requisições.</p>
+<p>A janela aceita de 1 a 3.600 segundos e compartilha o limite de 2.000 eventos do nó. Confira <code>buffer_capped</code> para saber se pode haver perda de cobertura. <code>empty</code> indica ausência de medições válidas e <code>small_sample</code> sinaliza menos de 100 observações. Nesse caso, o P99 pode coincidir com o máximo.</p>
+<p>Para ver uma operação no Grafana, copie <code>kind</code> e <code>operation</code> do resultado para a <a href="../README.md#optional-operation-series">configuração do exportador</a>. Cada nome fixo gera cinco séries na janela de 60 segundos. No Prometheus, as latências estão em segundos. Sem observações, as séries são omitidas.</p>
 </section>
 
 <section id="telemetry">

@@ -5,7 +5,9 @@ defmodule CortexEx.Prometheus do
   """
   import Plug.Conn
 
-  # The only label domain. Never derive series names or labels from sample data.
+  alias CortexEx.TelemetryOperations
+
+  # Fixed diagnostic label domain. Never derive series names or labels from sample data.
   @alerts ~w(atom_table process_count port_count run_queue
     container_memory_pressure cgroup_oom_kill cpu_throttling long_mailbox
     telemetry_duplicate_handler telemetry_missing_function telemetry_handler_failure
@@ -38,6 +40,7 @@ defmodule CortexEx.Prometheus do
   @doc false
   def init_cache do
     if enabled?() and Process.whereis(CortexEx.Recorder) == self() do
+      TelemetryOperations.validate!(config()[:operations] || %{})
       :ets.new(__MODULE__, [:named_table, :protected, read_concurrency: true])
     end
   end
@@ -51,7 +54,10 @@ defmodule CortexEx.Prometheus do
 
   def publish(cache, sample, collected, interval) do
     expires = collected + min(3 * interval, 180_000)
-    :ets.insert(cache, {:sample, expires, render(sample)})
+    aliases = TelemetryOperations.validate!(config()[:operations] || %{})
+    rows = TelemetryOperations.export(aliases)
+    body = IO.iodata_to_binary([render(sample), operations(rows)])
+    :ets.insert(cache, {:sample, expires, body})
   rescue
     # A malformed observation must not take down the recorder or retain old data.
     _ -> clear(cache)
@@ -142,6 +148,37 @@ defmodule CortexEx.Prometheus do
       end
     ]
     |> IO.iodata_to_binary()
+  end
+
+  defp operations([]), do: []
+
+  defp operations(rows) do
+    fields = [
+      {:operation_observations, :count, "Timed observations in the retained minute."},
+      {:operation_errors, :errors, "Failed observations in the retained minute."},
+      {:operation_duration_p50_seconds, :p50_ms, "Median duration in the retained minute."},
+      {:operation_duration_p95_seconds, :p95_ms, "P95 duration in the retained minute."},
+      {:operation_duration_p99_seconds, :p99_ms, "P99 duration in the retained minute."}
+    ]
+
+    for {name, field, help} <- fields do
+      lines =
+        for {label, stats} <- rows do
+          value = if field in [:count, :errors], do: stats[field], else: seconds(stats[field])
+
+          [
+            "cortex_ex_",
+            Atom.to_string(name),
+            "{operation=\"",
+            label,
+            "\"} ",
+            to_string(value),
+            "\n"
+          ]
+        end
+
+      [header(name, help, :gauge), lines]
+    end
   end
 
   defp seconds(ms) when is_number(ms), do: ms / 1000

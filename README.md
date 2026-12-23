@@ -65,7 +65,7 @@ end
 
 | Tool | Description |
 |------|-------------|
-| `telemetry_metrics` | Recent telemetry events with filtering |
+| `telemetry_metrics` | Recent events or latency percentiles, volume and errors by operation |
 | `slow_queries` | Ecto queries exceeding duration threshold |
 | `slow_requests` | HTTP requests exceeding duration threshold |
 | `live_views` | Active Phoenix LiveView processes |
@@ -1079,6 +1079,72 @@ and local metrics remain available. CortexEx uses the host application's
 driver. For integration tests only, set `CORTEX_TEST_POSTGRES_URL` to a
 disposable PostgreSQL database and run `mix test test/postgrex_integration_test.exs`.
 
+### Telemetry percentiles by operation
+
+`telemetry_metrics` still returns recent events by default. With `:read_data`,
+request a compact report ranked by descending p95:
+
+```json
+{"name":"telemetry_metrics","arguments":{"mode":"operations","window_seconds":60,"limit":20}}
+```
+
+The optional dotted `event` prefix filters before grouping. The window accepts
+1–3,600 seconds and the result limit accepts 1–100 groups. The local tracker
+shares its latest 2,000 events across sources. `buffer_capped` warns that the
+window may be incomplete. `retained_samples` counts matching timed events
+before ranking and `omitted_operations` counts groups beyond the result limit.
+An empty window returns `empty: true` and an empty list.
+
+Each operation reports count, errors, maximum and nearest-rank p50, p95 and
+p99 in milliseconds. Durations must be nonnegative integers in native time
+units. Fewer than 100 measurements sets `small_sample`. The p99 can then
+equal the maximum. No raw requests, SQL, parameters or job args are included
+in this mode. Treat operation names as application data.
+
+| Kind | Operation key and error semantics |
+|---|---|
+| `route` | Phoenix router dispatch method and route template, e.g. `GET /users/:id`. Exceptions and 5xx count as errors. Endpoint and controller events are excluded to avoid counting a request twice. |
+| `query` | Short fingerprint after heuristic normalization of SQL literals, positional parameters, whitespace and case. Missing SQL or SQL over 8 KiB groups as `unknown`. Error results count as failures. Uses total time, duration or queue + query + decode time, excluding idle time. |
+| `job` | Oban worker name. Exceptions, failed, exhausted and discarded jobs count as errors. |
+| `http` | Finch method and static operation, e.g. `GET catalog`. Use `Finch.Request.put_private(request, :cortex_operation, "catalog")` to distinguish calls. Defaults to the method plus `request`. Errors include exceptions, transport failures and observed 4xx/5xx responses. |
+
+The default Ecto event is `[:ecto, :repo, :query]`. Add application-specific
+prefixes at startup, omitting the final `:query`. These extra subscriptions
+retain compact query summaries. See [Finch request metadata](https://hexdocs.pm/finch/Finch.Request.html#put_private/3)
+and [Finch request events](https://hexdocs.pm/finch/Finch.Telemetry.html#request-stop).
+
+```elixir
+config :cortex_ex, :ecto_telemetry_prefixes, [[:my_app, :repo]]
+```
+
+#### Optional operation series
+
+Use the exact `kind` and `operation` returned by the report to configure up
+to eight static aliases in the existing exporter configuration. Choose stable,
+non-sensitive aliases matching `[a-z][a-z0-9_]{0,31}`. Changing an alias
+creates new time series. Avoid identifiers, user input and tenant names.
+
+```elixir
+config :cortex_ex, :prometheus,
+  enabled: true,
+  token: System.fetch_env!("CORTEX_PROMETHEUS_TOKEN"),
+  operations: %{
+    "user_lookup" => {:route, "GET /users/:id"},
+    "catalog" => {:http, "GET catalog"}
+  }
+```
+
+Each alias with samples adds five rolling gauges from the last 60 seconds
+of retained events. The three duration percentiles use seconds. Observations
+and errors are window counts. Missing or unavailable samples produce no
+operation series. Scrapes still read the recorder cache. Example query
+excluding small samples:
+
+```promql
+cortex_ex_operation_duration_p99_seconds{operation="catalog"}
+and (cortex_ex_operation_observations{operation="catalog"} >= 100)
+```
+
 ### Prometheus exporter
 
 With `plug CortexEx` mounted, enable both options in the host application's
@@ -1118,8 +1184,9 @@ collection intervals (capped at 180 seconds), the only sample returned is
 `cortex_ex_recorder_sample_fresh 0`. Monitor this gauge alongside Prometheus
 `up`. A manual capture alone does not enable exporting.
 
-**Cardinality budget:** at most 61 series per target, including 33 fixed
-`type` values for `cortex_ex_diagnostic_active`. No other exporter labels.
+The default budget is 61 series per target, including 33 fixed
+`type` values for `cortex_ex_diagnostic_active`. Optional static `operation`
+aliases add at most 40 series for a total of 101 per target.
 PIDs, queues, tables, routes, pipelines, pool names and error text never
 become labels. Prometheus adds its own target labels. Changing those labels
 creates new series. A value of 1 means the recorder reported the condition
@@ -1209,9 +1276,9 @@ promtool test rules alerts_test.yml
 
 In Grafana, use **Dashboards → New → Import**, upload `priv/grafana/cortex_ex.json`
 and map **Prometheus** to the data source scraping CortexEx. Select the scrape
-job and one instance. The dashboard requires the exporter only. Its 23 panels
+job and one instance. The dashboard requires the exporter only. Its 28 panels
 include freshness, the diagnostic timeline, VM and GC pressure, HTTP latency,
-pools and messaging. Empty panels may indicate unavailable observations.
+pools, messaging and five optional operation panels. Empty panels may indicate unavailable observations.
 The timeline displays only conditions seen during the selected time range,
 including signals that cleared before an alert fired. It uses the original
 exporter metrics, so no additional recording rules are required.

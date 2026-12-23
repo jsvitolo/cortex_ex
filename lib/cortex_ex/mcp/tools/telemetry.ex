@@ -9,11 +9,20 @@ defmodule CortexEx.MCP.Tools.Telemetry do
         description: """
         Returns recent telemetry events captured by the TelemetryTracker.
         Optionally filter by event name prefix (e.g. "phoenix.endpoint" or "ecto.repo").
-        Each event includes measurements (duration, memory) and metadata (params, result).
+        Use mode=operations for per-operation p50/p95/p99, max (ms), errors and volume.
+        Ranks by p95 over timed events retained in the window. Small samples have fewer than 100 events.
         """,
         inputSchema: %{
           type: "object",
           properties: %{
+            mode: %{type: "string", enum: ["events", "operations"], default: "events"},
+            window_seconds: %{
+              type: "integer",
+              minimum: 1,
+              maximum: 3600,
+              default: 60,
+              description: "Operations mode only"
+            },
             event: %{
               type: "string",
               description:
@@ -21,7 +30,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
             },
             limit: %{
               type: "integer",
-              description: "Maximum number of events to return (default: 100)"
+              description: "Events (1–2000, default 100) or operations (1–100, default 20)"
             }
           }
         },
@@ -70,14 +79,28 @@ defmodule CortexEx.MCP.Tools.Telemetry do
 
   def telemetry_metrics(args) do
     event = Map.get(args, "event")
-    limit = Map.get(args, "limit", 100)
+    mode = Map.get(args, "mode", "events")
+    limit = Map.get(args, "limit", if(mode == "operations", do: 20, else: 100))
+    seconds = Map.get(args, "window_seconds", 60)
 
-    events = CortexEx.TelemetryTracker.get_metrics(event, limit)
+    cond do
+      not is_nil(event) and (not is_binary(event) or byte_size(event) not in 1..256) ->
+        {:error, "Expected event prefix"}
 
-    result = Enum.map(events, &format_event/1)
-    {:ok, Jason.encode!(result, pretty: true)}
+      mode == "operations" and seconds in 1..3600 and limit in 1..100 ->
+        Jason.encode(CortexEx.TelemetryOperations.report(event, seconds, limit))
+
+      mode == "events" and limit in 1..2000 and not Map.has_key?(args, "window_seconds") ->
+        events = CortexEx.TelemetryTracker.get_metrics(event, limit)
+        Jason.encode(Enum.map(events, &format_event/1), pretty: true)
+
+      true ->
+        {:error, "Invalid telemetry mode, window_seconds or limit"}
+    end
   rescue
-    e -> {:error, "telemetry_metrics failed: #{Exception.message(e)}"}
+    _ -> {:error, "Unable to encode telemetry metrics"}
+  catch
+    :exit, _ -> {:error, "Telemetry tracker unavailable"}
   end
 
   # ── slow_queries ──────────────────────────────────────────────
@@ -157,7 +180,9 @@ defmodule CortexEx.MCP.Tools.Telemetry do
 
   defp format_measurements(m) when is_map(m) do
     Enum.into(m, %{}, fn
-      {k, v} when k in [:duration, :total_time, :queue_time, :query_time, :decode_time, :idle_time] and is_integer(v) ->
+      {k, v}
+      when k in [:duration, :total_time, :queue_time, :query_time, :decode_time, :idle_time] and
+             is_integer(v) ->
         {k, %{native: v, ms: native_to_ms(v)}}
 
       {k, v} ->
@@ -167,25 +192,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
 
   defp format_measurements(_), do: %{}
 
-  defp total_duration(m) when is_map(m) do
-    explicit = Map.get(m, :total_time) || Map.get(m, :duration)
-
-    cond do
-      is_integer(explicit) ->
-        explicit
-
-      true ->
-        [:queue_time, :query_time, :decode_time, :idle_time]
-        |> Enum.reduce(0, fn k, acc ->
-          case Map.get(m, k) do
-            v when is_integer(v) -> acc + v
-            _ -> acc
-          end
-        end)
-    end
-  end
-
-  defp total_duration(_), do: 0
+  defp total_duration(m), do: CortexEx.TelemetryOperations.query_time(m) || 0
 
   defp native_to_ms(nil), do: nil
 
