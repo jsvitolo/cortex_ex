@@ -75,7 +75,8 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
-| `pubsub_topology` | PubSub topics and subscribers |
+| `pubsub_diagnose` | Anonymized local topics, mailbox growth and optional broadcast observations |
+| `pubsub_topology` | Raw PubSub topics and subscriber PIDs (requires data access) |
 
 ### v0.5 -- Cortex Integration
 
@@ -134,8 +135,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -433,6 +434,47 @@ or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Phoenix PubSub diagnostics
+
+Use `pubsub_diagnose` with `read` access. Omit `pubsub` to discover local
+Phoenix PubSub registries, including servers whose names omit PubSub.
+
+```json
+{"name":"pubsub_diagnose","arguments":{"pubsub":"MyApp.Bus","sample_ms":250,"window_seconds":60,"limit":20}}
+```
+
+The tool compares mailbox lengths for subscribers present in both samples.
+It flags a PID if its queue has at least 100 messages in both samples or
+grows by at least 10. A large subscriber count alone does not trigger a
+warning. Each topic lists up to five suspect PIDs. A shared mailbox can
+receive traffic from several topics and unrelated processes. The tool never
+reads messages or subscription metadata. Topic IDs are scoped to the server
+and rotate when the telemetry tracker restarts. The existing
+`pubsub_topology` tool exposes raw topic names and now requires `read_data`.
+
+Phoenix PubSub does not report broadcast counts automatically. To measure
+volume, call the optional helper once after each successful broadcast in
+the host application. Pass only the server and topic.
+
+```elixir
+with :ok <- Phoenix.PubSub.broadcast(MyApp.Bus, topic, message) do
+  CortexEx.PubSub.note_broadcast(MyApp.Bus, topic)
+end
+```
+
+`observed_broadcasts` counts instrumented calls on this node, or null if none
+were observed. `estimated_local_recipients` multiplies that count by the current
+number of unique local subscribers. It estimates potential deliveries across
+broadcasts. Subscriber churn, sender exclusion and remote nodes can change
+actual delivery. No estimate is provided when no subscribers remain.
+
+The shared ring holds 2,048 anonymous observations. The time window accepts
+1–3,600 seconds. Sampling intervals accept 50–1,000 ms and the topic limit
+accepts 1–50. Check `coverage` for skipped registries, omitted topics and
+buffer saturation. A scan covers up to 16 servers and 10,000 subscriptions,
+skipping registries that exceed the remaining budget. Topics longer than
+1,024 bytes are excluded.
 
 ### Ecto query diagnostics
 

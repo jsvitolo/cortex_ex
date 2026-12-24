@@ -144,6 +144,7 @@ defmodule CortexEx.TelemetryTracker do
 
   @impl true
   def init(opts) do
+    CortexEx.PubSub.init()
     max_size = Keyword.get(opts, :max_size, @max_size)
     state = %{events: [], max_size: max_size, attached?: false}
 
@@ -287,6 +288,7 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   def handle_call(:clear, _from, state) do
+    CortexEx.PubSub.clear()
     {:reply, :ok, %{state | events: []}}
   end
 

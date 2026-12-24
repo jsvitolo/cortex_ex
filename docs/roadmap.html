@@ -390,13 +390,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="pubsub_diagnose" data-p="Média">
 <summary><span class="num">M12</span><span class="title"><code>pubsub_diagnose</code><b>Distribuição de broadcasts</b><span class="question">Quais tópicos concentram assinantes e filas?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#pubsub_diagnose">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#pubsub">Guia de uso</a><a href="#pubsub_diagnose">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Estimar volume de broadcasts e destinatários, identificar assinantes lentos e correlacionar crescimento de mailboxes.</p></div>
 <div><b>Dependências e cuidados</b><p>Reusar pubsub_topology. Anonimizar tópicos e limitar cardinalidade. Usar somente métricas disponíveis.</p></div>
 <div><b>Como validar</b><p>Comparar assinante lento com tópico popular saudável, sem capturar mensagens.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"pubsub_diagnose","arguments":{"sample_ms":250,"limit":20}}</code></pre>
 </div>
 </details>
 <details id="stale_code" data-p="Média">
