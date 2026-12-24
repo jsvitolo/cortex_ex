@@ -427,13 +427,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="benchmark" data-p="Média">
 <summary><span class="num">M15</span><span class="title"><code>benchmark</code><b>Comparação de funções</b><span class="question">Uma mudança reduziu custo sem alterar o resultado?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · write + intrusive</span><a href="#benchmark">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · write + intrusive</span><a href="diagnose.html#benchmark">Guia de uso</a><a href="#benchmark">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Comparar latência, vazão, reduções e equivalência de resultados com aquecimento e repetições controladas.</p></div>
-<div><b>Dependências e cuidados</b><p>Restringir a funções pré-aprovadas em ambiente de teste, com tempo máximo e isolamento de efeitos.</p></div>
+<div><b>Dependências e cuidados</b><p>Restringir a funções pré-aprovadas em ambiente de teste, com tempo máximo e processos separados. Usar funções puras, pois efeitos externos persistem.</p></div>
 <div><b>Como validar</b><p>Comparar funções equivalentes e divergentes e interromper uma execução acima do orçamento.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"benchmark","arguments":{"baseline":"calculate_v1","candidate":"calculate_v2","iterations":100}}</code></pre>
 </div>
 </details>
 <details id="persistence" data-p="Alta">

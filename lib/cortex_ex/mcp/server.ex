@@ -55,8 +55,9 @@ defmodule CortexEx.MCP.Server do
 
     case call_permissions(identity) do
       :denied ->
-        if name in ["crash_dump", "break_glass"] or Inspection.audit_operation(name, arguments),
-          do: audit(identity, name, arguments, {:error, {:forbidden, :membership}})
+        if name in ["crash_dump", "break_glass", "benchmark"] or
+             Inspection.audit_operation(name, arguments),
+           do: audit(identity, name, arguments, {:error, {:forbidden, :membership}})
 
         unauthorized(req)
 
@@ -114,7 +115,7 @@ defmodule CortexEx.MCP.Server do
   defp call_permissions(%Identity{email: email}), do: Users.permanent_permissions(email)
 
   # Never persist a submitted ID, path or unexpected arguments, even on denial.
-  defp audit(identity, tool, _, result) when tool in ["crash_dump", "break_glass"] do
+  defp audit(identity, tool, _, result) when tool in ["crash_dump", "break_glass", "benchmark"] do
     actor = if identity, do: identity.email, else: "unauthenticated"
     audit_call(actor, tool, %{}, result)
   end
