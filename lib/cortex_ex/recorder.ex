@@ -70,6 +70,7 @@ defmodule CortexEx.Recorder do
       tables: tables,
       previous: %{},
       pool_backends: %{},
+      oban_progress: %{},
       gc: nil,
       config_snapshot: nil,
       handler_watch: %{},
@@ -177,6 +178,7 @@ defmodule CortexEx.Recorder do
       | timer: nil,
         waiters: %{},
         previous: %{},
+        oban_progress: %{},
         consecutive: 0,
         handler_watch: %{},
         hot_spots: %{}
@@ -193,6 +195,11 @@ defmodule CortexEx.Recorder do
        last_collection_ms: state.cost_ms,
        retention_minutes: div(state.retention, 60_000)
      }, state}
+  end
+
+  defp request(:oban_progress, state) do
+    progress = if state.timer && latest(state), do: state.oban_progress, else: %{}
+    {progress, state}
   end
 
   defp request(:heap_growth, state) do
@@ -338,7 +345,10 @@ defmodule CortexEx.Recorder do
         if(recent == [], do: %{}, else: state.pool_backends)
       )
 
-    sample = %{sample | postgrex: postgres}
+    {oban, oban_progress} =
+      Diagnostics.ObanQueues.capture(if(recent == [], do: %{}, else: state.oban_progress))
+
+    sample = Map.merge(sample, %{postgrex: postgres, oban: oban})
     pressure = Memory.gc_delta(if(recent != [], do: state.gc), gc)
     sample = Map.put(sample, :gc_pressure, pressure)
     sample = Map.put(sample, :heap_window, length(recent) + 1)
@@ -367,6 +377,7 @@ defmodule CortexEx.Recorder do
       state
       | previous: counters,
         pool_backends: pool_backends,
+        oban_progress: oban_progress,
         gc: gc,
         config_snapshot: config_snapshot,
         handler_watch: %{},

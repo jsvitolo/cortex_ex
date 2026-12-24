@@ -60,7 +60,7 @@ defmodule CortexEx.MCP.Tools do
         tool.name == "liveview_diagnose" and not allowed?(permissions, :read_data) ->
           update_in(tool.inputSchema.properties, &Map.drop(&1, [:assign_sizes, :compare_ms]))
 
-        tool.name == "postgrex" and not allowed?(permissions, :read_data) ->
+        tool.name in ["postgrex", "oban_diagnose"] and not allowed?(permissions, :read_data) ->
           update_in(tool.inputSchema.properties, &Map.delete(&1, :server))
 
         true ->
@@ -100,9 +100,14 @@ defmodule CortexEx.MCP.Tools do
       tool ->
         access =
           case {name, arguments} do
-            {"liveview_diagnose", %{"assign_sizes" => true}} -> :read_data
-            {"postgrex", %{"server" => true}} -> :read_data
-            _ -> tool.access
+            {"liveview_diagnose", %{"assign_sizes" => true}} ->
+              :read_data
+
+            {tool_name, %{"server" => true}} when tool_name in ["postgrex", "oban_diagnose"] ->
+              :read_data
+
+            _ ->
+              tool.access
           end
 
         if allowed?(permissions, access) or
