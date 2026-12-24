@@ -4,27 +4,31 @@ defmodule CortexEx.MCP.Tools.Postgrex do
   alias CortexEx.Diagnostics.Postgrex
 
   def tools do
-    if Code.ensure_loaded?(Ecto.Adapters.SQL) do
+    if Code.ensure_loaded?(Ecto.Adapters.SQL) or Code.ensure_loaded?(Elixir.Postgrex) do
       [
         %{
           name: "postgrex",
           access: :read,
           description: """
-          Show local Ecto PostgreSQL pools, ready connections and checkout queues.
+          Show local Ecto and standalone Postgrex pools, ready connections and checkout queues.
           Map direct Postgrex backend PIDs to local checkout owner PIDs when available.
           Show checkout waiters, elapsed wait and source locations for callers and owners when available.
-          With server=true, run a fixed read-only query for transactions and lock blockers
+          With read_data and server=true, run a fixed read-only query for transactions and lock blockers
           across the selected database and role. No SQL text or connection settings returned.
           """,
           inputSchema: %{
             type: "object",
             additionalProperties: false,
             properties: %{
-              repo: %{type: "string", description: "Exact running repo name from pools[].name"},
+              repo: %{
+                type: "string",
+                description: "Exact running repo or standalone pool name from pools[].name"
+              },
               server: %{
                 type: "boolean",
                 default: false,
-                description: "Query one repo for PostgreSQL activity"
+                description:
+                  "Query one repo or standalone pool for PostgreSQL activity (requires read_data)"
               }
             }
           },

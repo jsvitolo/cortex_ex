@@ -16,7 +16,20 @@ defmodule CortexEx.PostgrexTest do
   end
 
   test "readers can discover the tool, with no caller-supplied SQL or repo configuration" do
-    assert Enum.any?(Tools.list_for(@reader), &(&1.name == "postgrex"))
+    tool = Enum.find(Tools.list_for(@reader), &(&1.name == "postgrex"))
+    refute Map.has_key?(tool.inputSchema.properties, :server)
+
+    assert Enum.find(Tools.list_for(:admin), &(&1.name == "postgrex")).inputSchema.properties.server
+
+    assert {:error, {:forbidden, :read_data}} =
+             Tools.call("postgrex", %{"server" => true}, @reader)
+
+    assert {:error, "No matching" <> _} =
+             Tools.call(
+               "postgrex",
+               %{"server" => true, "repo" => "missing"},
+               {:member, %{write: false, read_data: true}}
+             )
 
     for args <- [
           %{"server" => 1},

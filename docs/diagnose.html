@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -186,6 +186,17 @@ end</pre>
 <li>Consulte <code>capabilities</code> para verificar o suporte da VM. Métricas nulas podem indicar falta de suporte, chamadas ainda abertas (<code>complete: false</code>) ou divergência entre os contadores e os eventos recebidos. Se atingir o limite, restrinja o escopo ou aumente o limite.</li>
 </ul>
 </section>
+<section id="postgresql">
+<h2>Quem está ocupando as conexões Postgrex?</h2>
+<p>Execute <code>postgrex</code> com <code>{}</code>. O campo <code>source</code> distingue os repositórios Ecto dos pools independentes (<code>standalone</code>). Uma conexão avulsa aparece como pool de tamanho um. Copie <code>name</code> para o filtro <code>repo</code>. O nome de um pool independente muda se ele reiniciar.</p>
+<pre><code>{"name":"postgrex","arguments":{"repo":"postgrex:#PID&lt;0.201.0&gt;"}}
+{"name":"history","arguments":{"repo":"postgrex:#PID&lt;0.201.0&gt;","limit":30}}
+{"name":"postgrex","arguments":{"repo":"postgrex:#PID&lt;0.201.0&gt;","server":true}}</code></pre>
+<p>Com <code>read</code>, compare <code>waiting</code> e <code>ready</code>. Veja quem aguarda em <code>waiters</code> e quem ocupa a conexão em <code>connections[].owner_pid</code>. A descoberta usa o pool padrão do DBConnection e inspeciona até 128 supervisores. Confira <code>discovery_partial</code> e <code>omitted</code> para identificar lacunas de cobertura.</p>
+<p>Apenas a terceira chamada consulta o banco e exige <code>read_data</code>. Ela busca transações e bloqueios no mesmo banco e usuário, inclusive de outros serviços. Só atribua um bloqueio a um processo local quando houver correspondência em <code>blocking_owners</code>. Sem conexão livre, a consulta retorna <code>unavailable</code> e preserva os dados locais.</p>
+<p>No Flight Recorder, <code>observed_reconnects</code> conta mudanças de PID do backend para o mesmo processo de conexão em amostras consecutivas. Confira <code>compared_connections</code> antes de interpretar um zero. Reconexões entre coletas podem passar despercebidas e proxies podem trocar o backend.</p>
+</section>
+
 <section id="rabbitmq">
 <h2>Por que a fila do RabbitMQ está crescendo?</h2>
 <p>Habilite o plugin de gerenciamento e configure uma conta de monitoramento com acesso ao vhost e aos alarmes dos nós. Inclua este trecho no <code>runtime.exs</code> da aplicação e reinicie. Use a origem HTTPS sem caminho ou credenciais. HTTP só é aceito em loopback. Sem configuração, a coleta fica desativada.</p>

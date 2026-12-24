@@ -141,7 +141,7 @@ defmodule CortexEx.Diagnostics.Checks do
   end
 
   defp collect("postgrex", _) do
-    data = Postgrex.pools(Postgrex.repos())
+    data = Postgrex.local()
     {data, Postgrex.findings(data.pools)}
   end
 

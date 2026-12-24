@@ -89,7 +89,7 @@ defmodule CortexEx.Diagnostics do
     config = VMConfig.report(config_start, config_end, vm)
     broker = RabbitMQ.snapshot()
     pipelines = Broadway.snapshot(broker)
-    postgres = Postgrex.pools(Postgrex.repos())
+    postgres = Postgrex.local()
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
     http = CortexEx.Diagnostics.HTTPServer.snapshot()

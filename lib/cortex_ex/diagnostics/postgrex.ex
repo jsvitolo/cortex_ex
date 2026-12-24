@@ -2,7 +2,7 @@ defmodule CortexEx.Diagnostics.Postgrex do
   @moduledoc false
 
   alias CortexEx.Diagnostics
-  alias CortexEx.Diagnostics.Postgrex.{Callers, Owners}
+  alias CortexEx.Diagnostics.Postgrex.{Callers, Discovery, Owners}
 
   @max_pools 32
   @query """
@@ -41,18 +41,30 @@ defmodule CortexEx.Diagnostics.Postgrex do
     _ -> nil
   end
 
+  defp discover do
+    ecto = repos()
+    {extra, partial} = Discovery.standalone(ecto)
+    {ecto ++ extra, partial}
+  end
+
+  def local do
+    {targets, partial} = discover()
+    Map.put(pools(targets), :discovery_partial, partial)
+  end
+
   def report(repo, server) do
-    matches = Enum.filter(repos(), fn {name, _} -> is_nil(repo) or name == repo end)
+    {targets, partial} = discover()
+    matches = Enum.filter(targets, fn {name, _} -> is_nil(repo) or name == repo end)
 
     cond do
       matches == [] ->
-        {:error, "No matching running Ecto PostgreSQL repo"}
+        {:error, "No matching running PostgreSQL pool"}
 
-      server and length(matches) != 1 ->
-        {:error, "Select one repo for server diagnostics"}
+      server and (length(matches) != 1 or (is_nil(repo) and partial)) ->
+        {:error, "Select one repo or standalone pool for server diagnostics"}
 
       true ->
-        result = pools(matches)
+        result = Map.put(pools(matches), :discovery_partial, partial)
         tables = :ets.all()
         entries = Owners.collect(result.pools, tables)
         rows = result.pools |> Owners.attach(entries) |> Callers.attach(tables)
@@ -72,8 +84,12 @@ defmodule CortexEx.Diagnostics.Postgrex do
   def pools(repos) do
     targets =
       for {name, meta} <- repos, {partition, pool} <- partitions(meta) do
-        {%{name: name, partition: partition, pool_size: meta.opts[:pool_size]}, pool,
-         meta.opts[:pool]}
+        {%{
+           name: name,
+           source: Map.get(meta, :source, :ecto),
+           partition: partition,
+           pool_size: meta.opts[:pool_size]
+         }, pool, meta.opts[:pool]}
       end
 
     # DBConnection's metrics call can wait indefinitely. Limit both fan-out and time.
@@ -146,7 +162,16 @@ defmodule CortexEx.Diagnostics.Postgrex do
   defp activity(meta) do
     opts = [queue: false, timeout: 1000, log: false, telemetry_event: nil]
 
-    case apply(Ecto.Adapters.SQL, :query, [meta, @query, [], opts]) do
+    result =
+      case meta do
+        %{source: :standalone, pid: pid} ->
+          apply(Postgrex, :query, [pid, @query, [], [queue: false, timeout: 1000]])
+
+        _ ->
+          apply(Ecto.Adapters.SQL, :query, [meta, @query, [], opts])
+      end
+
+    case result do
       {:ok, %{rows: rows}} -> summarize(rows)
       _ -> %{status: :unavailable}
     end

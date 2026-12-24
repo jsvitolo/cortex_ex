@@ -56,7 +56,7 @@ defmodule CortexEx.MCP.Tools.Recording do
           repo: %{
             type: "string",
             minLength: 1,
-            description: "Exact repo name from postgrex or history"
+            description: "Exact repo or standalone pool name from postgrex or history"
           },
           partition: %{
             type: "integer",

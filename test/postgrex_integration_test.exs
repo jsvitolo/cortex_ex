@@ -34,6 +34,151 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       end
     end
 
+    defp standalone(size) do
+      opts = Ecto.Repo.Supervisor.parse_url(System.fetch_env!("CORTEX_TEST_POSTGRES_URL"))
+
+      pid =
+        start_supervised!({Postgrex, Keyword.merge(opts, pool_size: size, idle_interval: 100)})
+
+      Postgrex.query!(pid, "SELECT 1", [])
+      pid
+    end
+
+    defp direct(pid, server) do
+      args = %{"repo" => "postgrex:" <> inspect(pid), "server" => server}
+
+      assert {:ok, json} =
+               Tools.call("postgrex", args, {:member, %{write: false, read_data: server}})
+
+      refute json =~ "pg_advisory"
+      refute json =~ "postgres://"
+      Jason.decode!(json)
+    end
+
+    test "standalone pools coexist with partitioned Ecto without duplicate connections" do
+      start_repo(pool_count: 2, pool_size: 2)
+      pid = standalone(1)
+
+      eventually(fn ->
+        {:ok, json} = Tools.call("postgrex", %{})
+        pools = Jason.decode!(json)["pools"]
+        length(pools) == 3 and Enum.sum(Enum.map(pools, & &1["mapped"])) == 5
+      end)
+
+      {:ok, json} = Tools.call("postgrex", %{})
+      pools = Jason.decode!(json)["pools"]
+      assert length(Enum.uniq_by(pools, & &1["pid"])) == 3
+
+      assert length(Enum.uniq_by(Enum.flat_map(pools, & &1["connections"]), & &1["backend_pid"])) ==
+               5
+
+      assert [pool] = direct(pid, false)["pools"]
+      assert %{"source" => "standalone", "pool_size" => 1, "ready" => 1} = pool
+      assert {:error, "Select one" <> _} = Tools.call("postgrex", %{"server" => true})
+      CortexEx.Diagnostics.Cache.clear()
+      on_exit(&CortexEx.Diagnostics.Cache.clear/0)
+      assert {:ok, json} = Tools.call("diagnose", %{"quick" => true})
+      assert Enum.any?(Jason.decode!(json)["postgrex"]["pools"], &(&1["pid"] == inspect(pid)))
+    end
+
+    test "the sandbox inner pool cannot be selected independently" do
+      start_repo(pool_size: 1, pool: Ecto.Adapters.SQL.Sandbox)
+      assert {:ok, json} = Tools.call("postgrex", %{})
+      assert [%{"source" => "ecto", "pid" => pid}] = Jason.decode!(json)["pools"]
+
+      assert {:error, "No matching" <> _} =
+               Tools.call("postgrex", %{"repo" => "postgrex:" <> pid, "server" => true})
+    end
+
+    test "a saturated standalone pool keeps local owners and waiters without queuing diagnostics" do
+      pool = standalone(1)
+      parent = self()
+
+      owner =
+        Task.async(fn ->
+          Postgrex.transaction(pool, fn _ ->
+            send(parent, :holding)
+            receive do: (:release -> :ok)
+          end)
+        end)
+
+      assert_receive :holding, 1000
+      waiter = Task.async(fn -> Postgrex.query!(pool, "SELECT 1", []) end)
+      eventually(fn -> hd(direct(pool, false)["pools"])["waiting"] == 1 end)
+      result = direct(pool, true)
+      assert result["server"]["status"] == "unavailable"
+      assert [row] = result["pools"]
+      assert [connection] = row["connections"]
+      assert connection["owner_pid"] == inspect(owner.pid)
+      assert [request] = row["waiters"]
+      assert request["pid"] == inspect(waiter.pid)
+      send(owner.pid, :release)
+      Task.await(owner)
+      Task.await(waiter)
+    end
+
+    test "standalone transactions and blockers are attributed within the selected pool" do
+      pool = standalone(3)
+      parent = self()
+      key = System.unique_integer([:positive])
+      sql = "SELECT pg_backend_pid(), pg_advisory_xact_lock($1)"
+
+      owner =
+        Task.async(fn ->
+          Postgrex.transaction(pool, fn conn ->
+            [[backend, _]] = Postgrex.query!(conn, sql, [key]).rows
+            send(parent, {:locked, backend})
+            receive do: (:release -> :ok)
+          end)
+        end)
+
+      assert_receive {:locked, backend}, 1000
+      waiter = Task.async(fn -> Postgrex.query!(pool, sql, [key]) end)
+
+      eventually(fn ->
+        rows = direct(pool, true)["server"]["transactions"] || []
+
+        Enum.any?(rows, fn row ->
+          row["owner_pid"] == inspect(waiter.pid) and
+            row["blocking_owners"] == [
+              %{"owner_pid" => inspect(owner.pid), "backend_pid" => backend}
+            ]
+        end)
+      end)
+
+      send(owner.pid, :release)
+      Task.await(owner)
+      Task.await(waiter)
+    end
+
+    test "standalone history observes a backend change on the same connection process" do
+      pool = standalone(1)
+      recorder = CortexEx.Recorder
+
+      on_exit(fn ->
+        Supervisor.terminate_child(CortexEx.Supervisor, recorder)
+        Supervisor.restart_child(CortexEx.Supervisor, recorder)
+      end)
+
+      [[backend]] = Postgrex.query!(pool, "SELECT pg_backend_pid()", []).rows
+      GenServer.call(recorder, :start)
+      :ok = DBConnection.disconnect_all(pool, 0)
+
+      eventually(fn ->
+        match?(
+          {:ok, %{rows: [[id]]}} when id != backend,
+          Postgrex.query(pool, "SELECT pg_backend_pid()", [])
+        )
+      end)
+
+      timer = :sys.get_state(recorder).timer
+      :erlang.cancel_timer(timer)
+      send(recorder, {:timeout, timer, :sample})
+      assert {:ok, json} = Tools.call("history", %{"repo" => "postgrex:" <> inspect(pool)})
+      assert [%{"observed_reconnects" => 1}] = Jason.decode!(json)["pool_summary"]
+      refute json =~ "backend_pid"
+    end
+
     test "reports each partition of the running repo" do
       start_repo(pool_count: 2, pool_size: 2)
       eventually(fn -> Enum.map(report()["pools"], & &1["ready"]) == [2, 2] end)
