@@ -112,7 +112,8 @@ defmodule CortexExV05Test do
       if Code.ensure_loaded?(Ecto.Schema) do
         assert {:error, msg} =
                  Tools.Migrations.plan_migration(%{
-                   "schema" => "ThisModule.Does.Not.Exist.AtAll#{:erlang.unique_integer([:positive])}"
+                   "schema" =>
+                     "ThisModule.Does.Not.Exist.AtAll#{:erlang.unique_integer([:positive])}"
                  })
 
         assert msg =~ "not found" or msg =~ "not an Ecto schema"
@@ -158,6 +159,28 @@ defmodule CortexExV05Test do
       assert msg =~ "q parameter is required"
     end
 
+    test "encodes the complete query and package filter as independent URI parameters" do
+      q = "ação + Enum.map/2?x=1&filter_by=other#[]%"
+      assert {:ok, url} = Tools.Hex.search_url(q, ["elixir", "ecto_sql", "jason-1.4.5"])
+      assert %{query: encoded} = :uri_string.parse(url)
+
+      assert URI.decode_query(encoded, %{}, :rfc3986) == %{
+               "q" => q,
+               "query_by" => "doc,title",
+               "filter_by" => "package:=[elixir-*,ecto_sql-*,jason-1.4.5]"
+             }
+    end
+
+    test "uses project dependencies by default and rejects filter expressions" do
+      assert {:ok, url} = Tools.Hex.search_url("decode", [])
+      assert URI.decode_query(URI.parse(url).query)["filter_by"] =~ "jason-*"
+
+      for packages <- ["elixir", [nil], [""], ["ecto] || package:=[other"]] do
+        assert {:error, "packages" <> _} =
+                 Tools.Hex.search_hex_docs(%{"q" => "test", "packages" => packages})
+      end
+    end
+
     @tag :external
     test "search_hex_docs returns results for a real query" do
       assert {:ok, output} =
@@ -166,8 +189,8 @@ defmodule CortexExV05Test do
                  "packages" => ["elixir"]
                })
 
-      assert is_binary(output)
-      assert output =~ "result"
+      assert output =~ ~r/## GenServer \(elixir-[^)]+\)/
+      assert output =~ "Ref: GenServer.html"
     end
   end
 
