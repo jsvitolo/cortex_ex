@@ -342,13 +342,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="postgrex" data-p="Média">
 <summary><span class="num">M08</span><span class="title"><code>postgrex</code><b>Conexões fora do Ecto</b><span class="question">Quem ocupa conexões Postgrex independentes?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read + read_data</span><a href="#postgrex">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read + read_data</span><a href="diagnose.html#postgresql">Guia de uso</a><a href="#postgrex">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Ampliar descoberta para conexões avulsas e pools DBConnection. Relacionar reconexões, espera, transações e locks quando houver identificação confiável.</p></div>
 <div><b>Dependências e cuidados</b><p>Reusar coletores de pools e histórico. Exigir autorização para consultar o servidor e preservar o modo local.</p></div>
 <div><b>Como validar</b><p>Executar com Ecto e Postgrex independente no mesmo nó, sem duplicar conexões nem revelar SQL sensível.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"postgrex","arguments":{"repo":"postgrex:#PID&lt;0.201.0&gt;"}}</code></pre>
 </div>
 </details>
 <details id="liveview_diagnose" data-p="Alta">

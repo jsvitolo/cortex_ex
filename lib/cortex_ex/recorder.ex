@@ -69,6 +69,7 @@ defmodule CortexEx.Recorder do
       top: top,
       tables: tables,
       previous: %{},
+      pool_backends: %{},
       gc: nil,
       config_snapshot: nil,
       handler_watch: %{},
@@ -330,6 +331,14 @@ defmodule CortexEx.Recorder do
     previous = if recent == [], do: %{}, else: state.previous
     baseline = if recent != [], do: state.config_snapshot
     {sample, counters, gc, config_snapshot} = collect(state, previous, baseline)
+
+    {postgres, pool_backends} =
+      CortexEx.Recorder.PoolHistory.track(
+        sample.postgrex,
+        if(recent == [], do: %{}, else: state.pool_backends)
+      )
+
+    sample = %{sample | postgrex: postgres}
     pressure = Memory.gc_delta(if(recent != [], do: state.gc), gc)
     sample = Map.put(sample, :gc_pressure, pressure)
     sample = Map.put(sample, :heap_window, length(recent) + 1)
@@ -357,6 +366,7 @@ defmodule CortexEx.Recorder do
     state = %{
       state
       | previous: counters,
+        pool_backends: pool_backends,
         gc: gc,
         config_snapshot: config_snapshot,
         handler_watch: %{},
@@ -479,7 +489,7 @@ defmodule CortexEx.Recorder do
 
     broker = Diagnostics.RabbitMQ.snapshot()
     pipelines = Diagnostics.Broadway.snapshot(broker)
-    postgres = Diagnostics.Postgrex.pools(Diagnostics.Postgrex.repos())
+    postgres = Diagnostics.Postgrex.local()
 
     alerts =
       for f <-

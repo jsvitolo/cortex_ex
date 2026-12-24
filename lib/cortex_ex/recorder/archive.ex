@@ -89,6 +89,8 @@ defmodule CortexEx.Recorder.Archive do
         pools:
           top(Enum.sort_by(sample.postgrex.pools, &(&1[:waiting] || 0), :desc), [
             :partition,
+            :observed_reconnects,
+            :compared_connections,
             :ready,
             :waiting
           ]),

@@ -131,8 +131,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -1089,8 +1089,9 @@ Repeated `sampled_at` values mean snapshots reused the same broker reading.
 
 ### PostgreSQL diagnostics
 
-With Ecto SQL loaded, the read-only `postgrex` tool discovers running Ecto
-Postgres repos on the local node. Call it with `{}` to list pool names and
+The `postgrex` tool discovers Ecto Postgres repos and standalone Postgrex
+connections using the default DBConnection pool on the local node. A single
+connection appears as a pool of size one. Call it with `{}` to list names and
 partitions. Each row includes the pool PID, configured size, ready connections
 and waiting checkouts. `diagnose` includes these local metrics under `postgrex`
 and ranks `pool_queue` findings. Neither operation queries the database by default.
@@ -1100,7 +1101,16 @@ and ranks `pool_queue` findings. Neither operation queries the database by defau
 - A metrics call that exceeds 150 ms or lacks DBConnection pool support
   returns `unavailable`. Each scan checks up to 32 pools concurrently and
   reports the number omitted. Use `repo` to narrow the scan.
-- The tool supports Ecto repos. It does not discover standalone Postgrex connections.
+- `source` is `ecto` or `standalone`. Use the exact `name` as the `repo` filter.
+  Standalone names include the pool PID and change when the pool restarts.
+  Discovery inspects up to 128 DBConnection supervisors. Check
+  `discovery_partial` for timeouts or a truncated scan. Custom pools and
+  unsupported supervision layouts can be absent.
+
+```json
+{"name": "postgrex", "arguments": {"repo": "postgrex:#PID<0.201.0>"}}
+{"name": "history", "arguments": {"repo": "postgrex:#PID<0.201.0>", "limit": 30}}
+```
 
 The direct `postgrex` call also lists up to 100 connections per pool, with
 checked-out connections first. `mapped` counts recognized holders before
@@ -1136,7 +1146,9 @@ To investigate a queue, use the exact name returned by the tool.
 {"name": "postgrex", "arguments": {"repo": "MyApp.Repo", "server": true}}
 ```
 
-This option requires one matching repo. It runs a fixed SELECT against
+The `server: true` option requires `read_data` and one matching repo or
+standalone pool. Local inspection requires only `read`. The server query
+runs a fixed SELECT against
 `pg_stat_activity` for the current database and role, excluding the diagnostic
 connection. Results can include other services using the same database role.
 It reports up to 50 sessions with open transactions or lock waits, prioritizing
@@ -1475,10 +1487,17 @@ Disable all writers before rolling back v5. Rollback deletes the archive.
 #### PostgreSQL pool history
 
 `history` and `snapshot` include local pool counts in `sample.postgrex.pools`
-alongside HTTP p95. Each row identifies the repo, partition and pool PID.
+alongside HTTP p95. Each row identifies the repo or standalone pool, partition and pool PID.
 `trend.pool_deltas` compares ready connections and waiting callers for pools
 present at both endpoints. Recording runs no SQL and stores no checkout
 owner or waiter details in the pool history.
+
+`compared_connections` counts workers with a recognized backend in both
+consecutive samples, up to 100 per pool. `observed_reconnects` counts changes
+in backend PID for the same worker and pool. The filtered `pool_summary`
+sums these observations. Missing samples and worker restarts break continuity.
+Several reconnects between samples may appear as one. Use direct PostgreSQL
+connections for this comparison, since proxies can remap backend IDs.
 
 | Alert | Condition |
 |---|---|
@@ -1491,7 +1510,7 @@ trends include queue counts and `observed_ms`, the time between the first
 and last measurements. Conditions between measurements are unknown.
 Use `wait_for_problem` for new alert types and `postgrex` for live callers.
 
-To inspect a specific pool, pass the exact repo name and optionally a
+To inspect a specific pool, pass its exact name and optionally a
 zero-based partition. Omit `partition` to see all partitions of that repo.
 
 ```json

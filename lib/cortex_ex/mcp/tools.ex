@@ -53,9 +53,16 @@ defmodule CortexEx.MCP.Tools do
   @doc "Tools visible to a caller with the given permissions."
   def list_for(permissions) do
     for tool <- list_all(), allowed?(permissions, tool.access) do
-      if tool.name == "run_check" and allowed?(permissions, :intrusive),
-        do: RunCheck.tool(true),
-        else: tool
+      cond do
+        tool.name == "run_check" and allowed?(permissions, :intrusive) ->
+          RunCheck.tool(true)
+
+        tool.name == "postgrex" and not allowed?(permissions, :read_data) ->
+          update_in(tool.inputSchema.properties, &Map.delete(&1, :server))
+
+        true ->
+          tool
+      end
     end
   end
 
@@ -88,14 +95,20 @@ defmodule CortexEx.MCP.Tools do
         {:error, "Unknown tool: #{name}"}
 
       tool ->
-        if allowed?(permissions, tool.access) or
-             CortexEx.BreakGlass.authorize(permissions, identity, tool.access, name) do
+        access =
+          case {name, arguments} do
+            {"postgrex", %{"server" => true}} -> :read_data
+            _ -> tool.access
+          end
+
+        if allowed?(permissions, access) or
+             CortexEx.BreakGlass.authorize(permissions, identity, access, name) do
           case tool.callback do
             fun when is_function(fun, 2) -> fun.(arguments, identity)
             fun -> fun.(arguments)
           end
         else
-          {:error, {:forbidden, tool.access}}
+          {:error, {:forbidden, access}}
         end
     end
   end
