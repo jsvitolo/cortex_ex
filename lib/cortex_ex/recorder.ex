@@ -364,6 +364,7 @@ defmodule CortexEx.Recorder do
         consecutive: min(length(recent) + 1, Trends.window() - 1)
     }
 
+    CortexEx.Recorder.Archive.capture(sample, List.last(recent))
     :ets.insert(state.table, {sample.id, start, sample})
     prune(state)
 

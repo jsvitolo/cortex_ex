@@ -129,8 +129,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -156,17 +156,17 @@ config :cortex_ex,
   admins: ["voce@empresa.com"]   # bootstrap admins from config — lockout-proof
 ```
 
-**Upgrading an existing database** — Apply migration version 4 to the host
-repository. It adds `cortex_ex_grants` and applies any missing earlier versions,
-including the `can_intrusive` flag from v3. Rolling back v4 drops the grants
-table and preserves permanent permissions and audit history.
+**Upgrading from v4** — To enable the optional PostgreSQL incident archive,
+add a new host migration. V5 creates `cortex_ex_incidents`. Rolling it back
+removes the archive and leaves v4 permissions, temporary grants and audit
+history intact.
 
 ```elixir
-defmodule MyApp.Repo.Migrations.UpgradeCortexExV4 do
+defmodule MyApp.Repo.Migrations.UpgradeCortexExV5 do
   use Ecto.Migration
 
-  def up, do: CortexEx.Migration.up(version: 4)
-  def down, do: CortexEx.Migration.down(version: 4)
+  def up, do: CortexEx.Migration.up(version: 5)
+  def down, do: CortexEx.Migration.down(version: 5)
 end
 ```
 
@@ -189,7 +189,7 @@ new host migration instead of editing an applied file. Use Ecto's normal
 migration lock and DDL transaction. CortexEx runs no migrations at boot.
 
 ```elixir
-CortexEx.Migration.current_version()                         # library version, currently 4
+CortexEx.Migration.current_version()                         # library version, currently 5
 CortexEx.Migration.migrated_version(repo: MyApp.Repo)         # installed PostgreSQL version
 CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")
 ```
@@ -204,7 +204,9 @@ first and use the same prefix for both callbacks. An empty schema returns 0.
 | Installed | Call | Result |
 |---|---|---|
 | 2 | `up(version: 4)` | Apply v3 and v4 |
-| 4 | `up(version: 4)` | No change |
+| 4 | `up(version: 5)` | Add the incident archive |
+| 5 | `up(version: 5)` | No change |
+| 5 | `down(version: 5)` | Remove only the incident archive |
 | 4 | `down(version: 4)` | Drop grants and leave v3 |
 | 3 | `down(version: 4)` | No change |
 | 3 | `down(version: 2)` | Remove both permission columns and leave v1 |
@@ -217,7 +219,7 @@ On PostgreSQL, the engine checks the expected tables and columns and stores
 Existing comment text is retained below it. The migration role must be able
 to alter and comment on the table. Legacy v1–v4 schemas are detected without
 writes. The next actual schema change records the marker. An existing v4
-installation needs no migration just for this release. Inconsistent markers,
+installation can stay on v4 while the archive is disabled. Inconsistent markers,
 missing required columns and unsupported versions stop migration. This check
 does not validate every index, constraint or column type. Other Ecto adapters
 keep their previous migration behavior without installed-version detection.
@@ -1365,6 +1367,73 @@ least 100 times the last collection duration. This is a heuristic. Check
 timeout. With two or more retained samples, `diagnose.history` compares the
 oldest and latest recorded samples, including their timestamps. This window
 can predate the current diagnosis if recording has stopped.
+
+#### PostgreSQL incident archive
+
+The archive is off by default. To retain incident evidence across restarts,
+apply [migration v5](#migration-versions) first, then configure the host app
+and restart it. The archive uses the supplied running PostgreSQL Ecto repo,
+falling back to `:cortex_ex, :repo`. Set `prefix` to the migration schema if
+it is outside the repo's normal search path.
+
+```elixir
+config :cortex_ex, :flight_recorder, enabled: true, interval_ms: 10_000
+config :cortex_ex, :persistence,
+  enabled: true,
+  repo: MyApp.Repo,
+  node: System.fetch_env!("INSTANCE_ID"),
+  version: System.fetch_env!("RELEASE_VSN"),
+  snapshots: false,
+  incident_days: 30,
+  snapshot_days: 1,
+  capacity: 100,
+  batch_size: 10,
+  flush_interval_ms: 5_000
+```
+
+Choose a stable, non-sensitive node name unique within the shared schema.
+The defaults are the BEAM node name and `RELEASE_VSN` (or `unknown`).
+Use explicit names for non-distributed VMs that share `nonode@nohost`.
+Nodes in a shared schema can read one another's archives. Use separate
+schemas or databases for distinct trust boundaries.
+
+Each new recorder sample with at least one newly active alert type produces
+one incident, including alerts present on the first sample. Consecutive
+observations of the same alert do not create more incidents until it clears
+and returns. Stopping the recorder resets the baseline. The trigger is local
+and independent of Prometheus alert hold times. Set `snapshots: true` to
+archive remaining samples as routine snapshots. Reusing a cached capture
+does not add a row. `history` and `snapshot` still query local ETS only.
+
+```json
+{"name":"record","arguments":{"action":"status"}}
+{"name":"incident_history","arguments":{"node":"api-a","kind":"all","limit":10}}
+{"name":"incident_snapshot","arguments":{"node":"api-a","id":"13588228-13cc-40e2-a311-4ac13ec6bf1a"}}
+```
+
+- `incident_history` requires `:read`. It returns aggregate summaries for the
+  local node, newest first. Use an exact `node`, optional release `version`,
+  `kind` (`incident` by default, `snapshot` or `all`), ISO 8601 `since`
+  (inclusive) and `before` (exclusive), and a limit of 1–60 (default 10).
+- `incident_snapshot` requires `:read_data`. Use the UUID and node from the
+  summary. Evidence includes the preceding sample's aggregate metrics when
+  available, up to ten numeric entries per ranking and up to twenty trends.
+  The archive omits entity names, PIDs, SQL, payloads, logs and stack traces.
+- `record` with `action: "status"` requires `:write`. Inspect `persistence`
+  for queued, saved and dropped rows, failures and the last batch error.
+  These counters reset when the writer starts.
+
+One background task writes up to 100 rows per batch. The default is ten
+rows every five seconds (interval range 100–60,000 ms). Failed batches
+remain queued with stable UUIDs for retry. The queue includes in-flight
+rows and drops new arrivals at capacity (1–1,000). A normal shutdown attempts
+to drain queued rows if the repo is available. A crash or prolonged outage
+can lose uncommitted rows. Database calls use a one-second timeout.
+
+Retention is set at capture time (1–365 days per category). Expired rows
+are excluded from reads immediately. While enabled, each writer periodically
+deletes up to 500 expired rows across the schema, approximately once per minute.
+Disable all writers before rolling back v5. Rollback deletes the archive.
 
 #### PostgreSQL pool history
 

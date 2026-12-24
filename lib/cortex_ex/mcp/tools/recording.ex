@@ -1,10 +1,32 @@
 defmodule CortexEx.MCP.Tools.Recording do
   @moduledoc false
   alias CortexEx.Recorder
-  alias CortexEx.Recorder.PoolHistory
+  alias CortexEx.Recorder.{Archive, PoolHistory}
 
   def tools do
     [
+      tool(
+        "incident_history",
+        :read,
+        "Archived aggregate summaries, newest first. Defaults to incidents on this node. Filter by exact node, release version or ISO 8601 time range.",
+        %{
+          node: %{type: "string"},
+          version: %{type: "string"},
+          kind: %{type: "string", enum: ["incident", "snapshot", "all"]},
+          since: %{type: "string", format: "date-time"},
+          before: %{type: "string", format: "date-time"},
+          limit: %{type: "integer", minimum: 1, maximum: 60, default: 10}
+        },
+        &archived/1
+      ),
+      tool(
+        "incident_snapshot",
+        :read_data,
+        "Read one archived sample and its bounded evidence by UUID from incident_history. Use the same node.",
+        %{id: %{type: "string", format: "uuid"}, node: %{type: "string"}},
+        &archived_detail/1,
+        ["id"]
+      ),
       tool(
         "record",
         :write,
@@ -61,12 +83,17 @@ defmodule CortexEx.MCP.Tools.Recording do
     ]
   end
 
-  defp tool(name, access, description, properties, callback) do
+  defp tool(name, access, description, properties, callback, required \\ []) do
     %{
       name: name,
       access: access,
       description: description,
-      inputSchema: %{type: "object", additionalProperties: false, properties: properties},
+      inputSchema: %{
+        type: "object",
+        additionalProperties: false,
+        properties: properties,
+        required: required
+      },
       callback: fn args ->
         if is_map(args) and Map.keys(args) -- Enum.map(Map.keys(properties), &to_string/1) == [] do
           case callback.(args) do
@@ -88,11 +115,63 @@ defmodule CortexEx.MCP.Tools.Recording do
 
   defp record(args) do
     case Map.get(args, "action", "status") do
-      "capture" -> call(:capture)
-      "start" -> call(:start)
-      "stop" -> call(:stop)
-      "status" -> call(:status)
-      _ -> {:error, "action must be start, stop, status or capture"}
+      "capture" ->
+        call(:capture)
+
+      "start" ->
+        call(:start)
+
+      "stop" ->
+        call(:stop)
+
+      "status" ->
+        with %{running: _} = status <- call(:status),
+             do: Map.put(status, :persistence, Archive.status())
+
+      _ ->
+        {:error, "action must be start, stop, status or capture"}
+    end
+  end
+
+  defp archived(args) do
+    with true <- valid_filter?(args, "node") and valid_filter?(args, "version"),
+         true <- Map.get(args, "limit", 10) in 1..60,
+         true <- Map.get(args, "kind", "incident") in ["incident", "snapshot", "all"],
+         {:ok, since} <- timestamp(args, "since"),
+         {:ok, before} <- timestamp(args, "before"),
+         true <- is_nil(since) or is_nil(before) or DateTime.compare(since, before) == :lt do
+      Archive.read(Map.merge(args, %{"since" => since, "before" => before}))
+    else
+      _ -> {:error, "Invalid incident filter or time range"}
+    end
+  end
+
+  defp archived_detail(args) do
+    id = args["id"]
+
+    if valid_filter?(args, "node") and is_binary(id) and
+         Regex.match?(~r/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/i, id) do
+      Archive.read(args)
+    else
+      {:error, "Expected an archived UUID and optional node"}
+    end
+  end
+
+  defp valid_filter?(args, key), do: not Map.has_key?(args, key) or Archive.valid_name?(args[key])
+
+  defp timestamp(args, key) do
+    case Map.fetch(args, key) do
+      :error ->
+        {:ok, nil}
+
+      {:ok, text} when is_binary(text) and byte_size(text) <= 40 ->
+        case DateTime.from_iso8601(text) do
+          {:ok, time, _} -> {:ok, time}
+          _ -> :invalid
+        end
+
+      _ ->
+        :invalid
     end
   end
 

@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -296,6 +296,16 @@ end</pre>
 <p>Se <code>possible_refusals</code> subir com partições cheias e p95 baixo, investigue falta de vagas. O contador inclui falhas de criação sem motivo específico. Compare com <code>fd_exhaustion</code>, falhas com erro explícito e <code>slow_channel_events</code>. A coincidência temporal não identifica qual listener ou canal originou a falha.</p>
 <p>A leitura dos listeners requer OTP 26 ou superior e Thousand Island 1.x. Confira <code>server.status</code> e as versões. A descoberta cobre até 20.000 processos, oito listeners e 256 partições por listener. A amostragem cobre até 256 conexões por listener e ignora partições acima de 1.000 conexões. Os eventos disponíveis variam com a versão.</p>
 </section>
+<section id="incidentes">
+<h2>Investigar um incidente depois de um deploy</h2>
+<p>O histórico local do Flight Recorder fica na ETS. Para conservar evidências, aplique a migration V05 no PostgreSQL e ative o recorder e a <a href="../README.md#postgresql-incident-archive">persistência opcional</a>. Configure um nome estável para cada nó e a versão da aplicação.</p>
+<p>Quando aparece um novo tipo de alerta, a coleta gera um incidente. A mesma condição contínua não gera um novo incidente a cada coleta. O Prometheus avalia suas regras separadamente. Para guardar também as amostras de rotina, configure <code>snapshots: true</code>.</p>
+<pre><code>{"name":"incident_history","arguments":{"node":"api-a","kind":"all","limit":10}}
+{"name":"incident_snapshot","arguments":{"node":"api-a","id":"13588228-13cc-40e2-a311-4ac13ec6bf1a"}}</code></pre>
+<p>Com <code>read</code>, filtre os resumos por nó, versão e intervalo de tempo com <code>since</code> e <code>before</code>. Copie o UUID de um resultado para consultar as evidências com <code>read_data</code>. Compare as métricas com a coleta anterior e examine filas, pools, heaps e tendências. Os registros omitem nomes das entidades, PIDs, mensagens, SQL e dados das requisições.</p>
+<p>A retenção padrão é de 30 dias para incidentes e um dia para amostras de rotina. Consulte <code>record</code> com <code>action: "status"</code> e verifique <code>persistence.queued</code>, <code>failures</code> e <code>dropped</code>. Uma fila cheia descarta novas entradas. Uma interrupção abrupta pode perder registros ainda não confirmados pelo banco.</p>
+</section>
+
 <section id="prometheus">
 <h2>Alertas com Prometheus</h2>
 <p>Ative o Flight Recorder e o exportador na <a href="../README.md#prometheus-exporter">configuração da aplicação</a>. Colete <code>GET /cortex_ex/metrics</code> de cada nó com um token Bearer dedicado. O endpoint consulta a última amostra em cache.</p>

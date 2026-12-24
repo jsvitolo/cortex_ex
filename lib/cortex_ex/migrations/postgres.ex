@@ -6,6 +6,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
     @marker "cortex_ex:version="
     @users ~w(email role can_write inserted_by inserted_at updated_at)
     @audit ~w(actor_email action tool_name args result_status metadata inserted_at)
+    @incidents ~w(id node version kind captured_at expires_at summary evidence)
     @grants ~w(email permission incident reason approved_by granted_at expires_at revoked_by)
 
     # Never resolve individual relations through search_path. A table in a
@@ -17,7 +18,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
                    AND a.attnum > 0 AND NOT a.attisdropped)
     FROM pg_catalog.pg_namespace n
     LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid
-      AND c.relname IN ('cortex_ex_users','cortex_ex_audit_log','cortex_ex_grants')
+      AND c.relname IN ('cortex_ex_users','cortex_ex_audit_log','cortex_ex_grants','cortex_ex_incidents')
     WHERE n.nspname::text = COALESCE($1::text, current_schema()::text)
     """
 
@@ -46,17 +47,20 @@ if Code.ensure_loaded?(Ecto.Migration) do
       users = tables["cortex_ex_users"] || []
       audit = tables["cortex_ex_audit_log"] || []
       grants = tables["cortex_ex_grants"]
+      incidents = tables["cortex_ex_incidents"]
 
       unless @users -- users == [] and @audit -- audit == [] and
-               (is_nil(grants) or @grants -- grants == []) do
+               (is_nil(grants) or @grants -- grants == []) and
+               (is_nil(incidents) or @incidents -- incidents == []) do
         raise "Incomplete CortexEx tables. Check the schema before migrating."
       end
 
-      case {"can_read_data" in users, "can_intrusive" in users, grants != nil} do
-        {false, false, false} -> 1
-        {true, false, false} -> 2
-        {true, true, false} -> 3
-        {true, true, true} -> 4
+      case {"can_read_data" in users, "can_intrusive" in users, grants != nil, incidents != nil} do
+        {false, false, false, false} -> 1
+        {true, false, false, false} -> 2
+        {true, true, false, false} -> 3
+        {true, true, true, false} -> 4
+        {true, true, true, true} -> 5
         _ -> raise "Inconsistent CortexEx migration sequence"
       end
     end
