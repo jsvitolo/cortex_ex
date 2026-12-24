@@ -1,6 +1,6 @@
 defmodule CortexEx.MCP.Tools.RuntimeCode do
   @moduledoc false
-  alias CortexEx.Diagnostics.RuntimeCode
+  alias CortexEx.Diagnostics.{ModuleCode, RuntimeCode}
   alias CortexEx.MCP.Tools.Runtime
 
   @common %{
@@ -13,6 +13,28 @@ defmodule CortexEx.MCP.Tools.RuntimeCode do
 
   def tools do
     [
+      %{
+        name: "module_code",
+        access: :read_data,
+        description:
+          "Locate Elixir definitions and macro expansion metadata in a loaded module. Falls back to live exports when matching debug info is unavailable.",
+        inputSchema: %{
+          type: "object",
+          additionalProperties: false,
+          required: ["module"],
+          properties:
+            Map.merge(@common, %{
+              function: %{type: "string", description: "Exact function or macro name"},
+              arity: %{
+                type: "integer",
+                minimum: 0,
+                maximum: 255,
+                description: "Requires function"
+              }
+            })
+        },
+        callback: &module_code/1
+      },
       %{
         name: "stale_code",
         access: :read,
@@ -35,6 +57,28 @@ defmodule CortexEx.MCP.Tools.RuntimeCode do
       }
     ]
   end
+
+  defp module_code(%{"module" => _} = args) do
+    limit = Map.get(args, "limit", 20)
+
+    with true <- Map.keys(args) -- ~w(module function arity limit) == [],
+         true <- limit in 1..100,
+         true <- valid_selector?(args),
+         {:ok, [{mod, _}]} <- modules(args) do
+      ModuleCode.run(mod, args["function"], args["arity"], limit)
+    else
+      false -> {:error, "Expected a loaded module, optional function and arity, and limit 1..100"}
+      error -> error
+    end
+  end
+
+  defp module_code(_), do: {:error, "Expected a loaded module name"}
+
+  defp valid_selector?(%{"function" => f} = args) do
+    is_binary(f) and byte_size(f) in 1..1024 and Map.get(args, "arity", 0) in 0..255
+  end
+
+  defp valid_selector?(args), do: not Map.has_key?(args, "arity")
 
   defp run(kind, args) when is_map(args) do
     keys = if kind == :stale, do: ~w(module pid limit), else: ~w(module limit)
