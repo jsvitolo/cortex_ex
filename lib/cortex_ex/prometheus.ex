@@ -9,7 +9,7 @@ defmodule CortexEx.Prometheus do
 
   # Fixed diagnostic label domain. Never derive series names or labels from sample data.
   @alerts ~w(atom_table process_count port_count run_queue
-    container_memory_pressure cgroup_oom_kill cpu_throttling long_mailbox
+    container_memory_pressure cgroup_oom_kill cpu_throttling long_mailbox supervisor_restarts
     telemetry_duplicate_handler telemetry_missing_function telemetry_handler_failure
     telemetry_handler_growth memory_growth binary_growth rss_gap_growth http_latency_growth
     mailbox_growth ets_growth heap_growth pool_queue pool_queue_growth pool_saturation

@@ -76,6 +76,12 @@ defmodule CortexEx.Recorder.Archive do
 
       evidence = %{
         previous: if(previous, do: %{captured_at: previous.at, metrics: metrics(previous)}),
+        supervisor_restarts:
+          numbers(sample[:supervisor_restarts] || %{}, [
+            :terminations,
+            :peak_per_supervisor,
+            :intensity_exceeded
+          ]),
         mailboxes: top(sample.top_processes, [:message_queue_len, :memory_bytes]),
         heaps: top(sample.top_heaps, [:heap_bytes]),
         reductions: top(sample.top_reductions, [:reductions_per_second, :share]),

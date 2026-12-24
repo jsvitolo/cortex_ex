@@ -496,6 +496,13 @@ defmodule CortexEx.Recorder do
         Enum.map(Diagnostics.RabbitMQ.findings(broker), fn {_, finding} -> finding.type end) ++
         alerts
 
+    restarts = CortexEx.RestartTracker.sample()
+
+    alerts =
+      if restarts && (restarts.peak_per_supervisor >= 2 or restarts.intensity_exceeded > 0),
+        do: [:supervisor_restarts | alerts],
+        else: alerts
+
     alerts = if metrics.max_mailbox >= 100, do: [:long_mailbox | alerts], else: alerts
 
     {%{
@@ -503,6 +510,7 @@ defmodule CortexEx.Recorder do
        at: DateTime.utc_now(),
        metrics: metrics,
        alerts: alerts,
+       supervisor_restarts: restarts,
        sampled_processes: map_size(counters),
        top_processes: processes,
        vm_config: config,

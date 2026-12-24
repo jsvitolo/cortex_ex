@@ -330,13 +330,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="supervisor_restarts" data-p="Alta">
 <summary><span class="num">M07</span><span class="title"><code>supervisor_restarts · recent_errors</code><b>Causa de reinicializações</b><span class="question">Qual filho cai primeiro em um ciclo de falhas?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read + read_data</span><a href="#supervisor_restarts">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read + read_data</span><a href="diagnose.html#reinicios">Guia de uso</a><a href="#supervisor_restarts">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Associar histórico de reinícios a exceções, pilhas e logs agrupados. Indicar proximidade do limite de reinícios e localizar arquivos de log disponíveis.</p></div>
 <div><b>Dependências e cuidados</b><p>Correlacionar PID, supervisor e horários. Restringir detalhes sensíveis e diferenciar evidência direta de coincidência.</p></div>
 <div><b>Como validar</b><p>Reproduzir falhas simultâneas em dois supervisores e garantir que a causa de um filho não seja atribuída ao outro.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"supervisor_restarts","arguments":{"window_seconds":300,"limit":20}}</code></pre>
 </div>
 </details>
 <details id="postgrex" data-p="Média">
@@ -466,7 +466,7 @@ CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")</code>
 <div class="meta"><span>Complexidade · Média</span><span>Acesso · token Bearer dedicado</span><a href="diagnose.html#prometheus">Guia de uso</a><a href="#prometheus">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Exportar métricas agregadas e diagnósticos em <code>/cortex_ex/metrics</code>. Usar o histórico do Prometheus para tendências e avaliar no <a href="#persistence">M16</a> a retenção de evidências detalhadas de incidentes.</p></div>
-<div><b>Dependências e cuidados</b><p>Reutilizar a amostra do Flight Recorder. Limitar a 61 séries por alvo por padrão e até 101 com operações configuradas. Evitar identificadores e nomes dinâmicos nos rótulos.</p></div>
+<div><b>Dependências e cuidados</b><p>Reutilizar a amostra do Flight Recorder. Limitar a 62 séries por alvo por padrão e até 102 com operações configuradas. Evitar identificadores e nomes dinâmicos nos rótulos.</p></div>
 <div><b>Como validar</b><p>Validar a exposição com promtool, comparar a cardinalidade com uma e mil entidades e verificar o comportamento sem credenciais e com amostra expirada.</p></div>
 </div>
 </div>

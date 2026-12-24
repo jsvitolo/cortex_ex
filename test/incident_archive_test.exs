@@ -86,6 +86,7 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       %{
         at: DateTime.utc_now(),
         alerts: [:long_mailbox],
+        supervisor_restarts: %{terminations: 2, child: "secret"},
         sampled_processes: 3,
         metrics: %{memory_bytes: 123, password: "secret"},
         top_processes: [%{message_queue_len: 123, name: "secret"}],
@@ -169,6 +170,7 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       assert [] = history(%{"node" => "api-b"})
       detail = call("incident_snapshot", %{"id" => id})
       refute inspect(detail) =~ "secret"
+      assert detail["evidence"]["supervisor_restarts"] == %{"terminations" => 2}
       assert [%{"messages_ready" => 20}] = detail["evidence"]["queues"]
 
       Repo.query!(

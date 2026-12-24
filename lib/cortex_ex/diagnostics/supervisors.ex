@@ -14,8 +14,15 @@ defmodule CortexEx.Diagnostics.Supervisors do
   def collect(budget_ms, roots \\ nil) do
     deadline = System.monotonic_time(:millisecond) + budget_ms
 
+    targets =
+      case roots do
+        nil -> app_roots()
+        {:include_apps, observed} -> observed ++ app_roots()
+        explicit -> explicit
+      end
+
     acc =
-      walk(roots || app_roots(), deadline, MapSet.new(), %{
+      walk(targets, deadline, MapSet.new(), %{
         supervisors: [],
         checked: 0,
         skipped: 0,
@@ -182,7 +189,7 @@ defmodule CortexEx.Diagnostics.Supervisors do
         :supervisor_restarts,
         recent >= s.intensity,
         evidence,
-        "Children are crashing. Check get_errors and get_logs for this period. " <>
+        "Use supervisor_restarts and recent_errors with this supervisor_pid to investigate child failures. " <>
           "At intensity, one more restart within the period makes the supervisor give up.",
         recent * 2 / s.intensity
       )
