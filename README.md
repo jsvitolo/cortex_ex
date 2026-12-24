@@ -75,6 +75,8 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
+| `stale_code` | Compare loaded BEAM code with disk and locate old stack references |
+| `native_code` | List loaded modules with native functions (NIFs) |
 | `pubsub_diagnose` | Anonymized local topics, mailbox growth and optional broadcast observations |
 | `pubsub_topology` | Raw PubSub topics and subscriber PIDs (requires data access) |
 
@@ -135,7 +137,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -434,6 +436,34 @@ or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Runtime code diagnostics
+
+Both tools require `read`. Omit `module` for a node-wide scan. Use an exact
+loaded module name to narrow the search. The default row limit is 20 (1–100).
+
+```json
+{"name":"stale_code","arguments":{"module":"MyApp.Worker","pid":"<0.123.0>"}}
+{"name":"native_code","arguments":{"module":"crypto"}}
+```
+
+`stale_code` lists old versions first, then modified and missing BEAMs.
+An explicit module query also returns a healthy match. Check `beam_counts`
+for coverage. `missing` means no file on the active code path. Preloaded,
+generated and cover-compiled modules are counted separately. Unreadable
+files and disk checks exceeding the 1.5 s budget can yield `unavailable`.
+
+`old_code` is independent of the disk comparison. The optional live local
+`pid` narrows only the stack check. A reference can be a return address.
+For up to eight returned old modules, the tool checks up to 1,000 processes
+each (150 ms per module), without forcing GC, reloading or purging.
+Compare `references.checked` with `eligible` before interpreting zero hits.
+`count` includes all observed hits, while `pids` respects the row limit.
+A skipped check returns `not_checked` and a failed or timed-out check returns
+`unavailable`. Code and processes can change during a scan.
+
+`native_code` reports the NIF count and up to 20 function names and arities
+per module from live VM metadata. It does not resolve shared library paths.
 
 ### Phoenix PubSub diagnostics
 

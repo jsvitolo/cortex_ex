@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -333,6 +333,17 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
 <h3 id="grafana">Como investigar no Grafana</h3>
 <p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
+</section>
+
+<section id="codigo">
+<h2>Quais processos ainda usam código antigo?</h2>
+<p>As duas ferramentas exigem <code>read</code>. Omita <code>module</code> para consultar o nó local. O limite padrão é 20 módulos e aceita valores de 1 a 100.</p>
+<pre><code>{"name":"stale_code","arguments":{"module":"MyApp.Worker","pid":"&lt;0.123.0&gt;"}}
+{"name":"native_code","arguments":{"module":"crypto"}}</code></pre>
+<p>Em <code>stale_code</code>, <code>modified</code> indica divergência entre o BEAM disponível e o código carregado. <code>missing</code> indica ausência no caminho de código. Confira <code>beam_counts</code> para identificar comparações indisponíveis, inclusive quando a consulta em disco ultrapassa 1,5 s.</p>
+<p>Mesmo com <code>matching</code>, a VM pode manter uma versão anterior. Quando <code>old_code</code> for verdadeiro, consulte <code>references.pids</code>. Uma referência pode ser um endereço de retorno na pilha. O filtro <code>pid</code> restringe apenas essa verificação. A consulta não força GC, recarga ou remoção de código.</p>
+<p>A consulta verifica até oito módulos com versão anterior. Para cada módulo, examina até 1.000 processos em até 150 ms. Compare <code>checked</code> com <code>eligible</code>. A amostra pode ser parcial. <code>not_checked</code> indica uma verificação omitida e <code>unavailable</code> indica falha ou tempo esgotado.</p>
+<p>Use <code>native_code</code> para identificar módulos com NIFs carregadas. O resultado mostra o total e até 20 funções por módulo com nome e aridade, sem expor caminhos de bibliotecas.</p>
 </section>
 
 <section id="pubsub">

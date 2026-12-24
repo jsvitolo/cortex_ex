@@ -402,13 +402,14 @@ footer{padding:30px 0;font-size:14px}
 <details id="stale_code" data-p="Média">
 <summary><span class="num">M13</span><span class="title"><code>stale_code · native_code</code><b>Código carregado e bibliotecas nativas</b><span class="question">O processo ainda executa a versão antiga?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read</span><a href="#stale_code">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#codigo">Guia de uso</a><a href="#stale_code">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Comparar o módulo carregado ao BEAM disponível, localizar processos em código antigo e listar módulos nativos relevantes.</p></div>
 <div><b>Dependências e cuidados</b><p>Ler apenas metadados autorizados e tratar releases sem arquivos locais. Não purgar módulos.</p></div>
 <div><b>Como validar</b><p>Após recarga controlada em teste, detectar código anterior e distinguir arquivo ausente de divergência.</p></div>
 </div>
-
+<div class="example">Exemplos de uso</div><pre><code>{"name":"stale_code","arguments":{"module":"MyApp.Worker"}}
+{"name":"native_code","arguments":{"module":"crypto"}}</code></pre>
 </div>
 </details>
 <details id="module_code" data-p="Média">
