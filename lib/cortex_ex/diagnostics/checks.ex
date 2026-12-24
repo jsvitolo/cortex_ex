@@ -13,13 +13,14 @@ defmodule CortexEx.Diagnostics.Checks do
     Memory,
     Postgrex,
     RabbitMQ,
+    Ranch,
     Supervisors,
     TelemetryHandlers,
     VMConfig
   }
 
   @sampled ~w(queues calls processes memory ets vm_config)
-  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit telemetry_handlers)
+  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit cowboy ranch telemetry_handlers)
 
   def names, do: @sampled ++ @single
 
@@ -143,6 +144,11 @@ defmodule CortexEx.Diagnostics.Checks do
   defp collect("postgrex", _) do
     data = Postgrex.local()
     {data, Postgrex.findings(data.pools)}
+  end
+
+  defp collect(name, _) when name in ["cowboy", "ranch"] do
+    data = Ranch.snapshot(if(name == "cowboy", do: :cowboy, else: :ranch))
+    {data, Ranch.findings(data)}
   end
 
   defp collect("bandit", _) do

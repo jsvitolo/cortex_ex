@@ -526,12 +526,14 @@ CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")</code>
 <details id="cowboy" data-p="Opcional">
 <summary><span class="num">I03</span><span class="title"><code>cowboy · ranch</code><b>Cowboy e Ranch</b><span class="question">Qual listener ficou sem capacidade?</span></span><span class="tag">Opcional</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#cowboy">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#cowboy">Guia de uso</a><a href="#cowboy">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Comparar limites por supervisor, acceptors, conexões ociosas e requisições em voo.</p></div>
 <div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
 <div><b>Como validar</b><p>Saturar um listener e manter outro saudável.</p></div>
 </div>
+<div class="example">Exemplos de uso</div><pre><code>{"name":"ranch","arguments":{}}
+{"name":"cowboy","arguments":{}}</code></pre>
 
 </div>
 </details>
