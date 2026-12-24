@@ -35,20 +35,51 @@ defmodule CortexEx.MCP.Tools.Hex do
   end
 
   def search_hex_docs(%{"q" => query} = args) when is_binary(query) and query != "" do
-    packages = Map.get(args, "packages", [])
-    filter = build_filter(packages)
+    with {:ok, url} <- search_url(query, Map.get(args, "packages", [])) do
+      request(url)
+    end
+  end
 
-    url =
-      @search_endpoint <>
-        "?q=" <>
-        URI.encode(query) <>
-        "&query_by=doc,title&filter_by=" <> URI.encode(filter)
+  def search_hex_docs(_), do: {:error, "q parameter is required"}
 
+  @doc false
+  def search_url(query, packages) do
+    packages = if packages == [], do: get_deps_list(), else: packages
+
+    if is_list(packages) and Enum.all?(packages, &valid_package?/1) do
+      params = [q: query, query_by: "doc,title"]
+
+      params =
+        if packages == [] do
+          params
+        else
+          filter = Enum.map_join(packages, ",", &package_filter/1)
+          params ++ [filter_by: "package:=[#{filter}]"]
+        end
+
+      {:ok, @search_endpoint <> "?" <> URI.encode_query(params, :rfc3986)}
+    else
+      {:error, "packages must be a list of package names"}
+    end
+  end
+
+  defp valid_package?(name) do
+    is_binary(name) and name =~ ~r/\A[a-zA-Z0-9_][a-zA-Z0-9_.+-]*\z/
+  end
+
+  # HexDocs indexes package-version pairs. Preserve explicit version selectors.
+  defp package_filter(name) do
+    if name =~ ~r/-(?:\d+\.\d+.*|main)\z/, do: name, else: name <> "-*"
+  end
+
+  defp request(url) do
     ensure_inets_started()
 
-    case :httpc.request(:get, {String.to_charlist(url), []}, [{:timeout, 10_000}], []) do
+    case :httpc.request(:get, {String.to_charlist(url), []}, [timeout: 10_000],
+           body_format: :binary
+         ) do
       {:ok, {{_, 200, _}, _headers, body}} ->
-        handle_response(to_string(body))
+        handle_response(body)
 
       {:ok, {{_, status, _}, _, body}} ->
         {:error, "HexDocs search returned HTTP #{status}: #{to_string(body)}"}
@@ -59,8 +90,6 @@ defmodule CortexEx.MCP.Tools.Hex do
   rescue
     e -> {:error, "search_hex_docs failed: #{Exception.message(e)}"}
   end
-
-  def search_hex_docs(_), do: {:error, "q parameter is required"}
 
   defp handle_response(body) do
     case Jason.decode(body) do
@@ -98,7 +127,7 @@ defmodule CortexEx.MCP.Tools.Hex do
 
     "## #{title} (#{package})\n" <>
       "Type: #{type}\n" <>
-      (if ref == "", do: "", else: "Ref: #{ref}\n") <>
+      if(ref == "", do: "", else: "Ref: #{ref}\n") <>
       "\n#{snippet}"
   end
 
@@ -113,20 +142,6 @@ defmodule CortexEx.MCP.Tools.Hex do
   end
 
   defp truncate(_, _), do: ""
-
-  defp build_filter([]) do
-    deps = get_deps_list()
-
-    if deps == [] do
-      ""
-    else
-      "package:=[#{Enum.join(deps, ", ")}]"
-    end
-  end
-
-  defp build_filter(packages) when is_list(packages) do
-    "package:=[#{Enum.join(packages, ", ")}]"
-  end
 
   defp get_deps_list do
     Mix.Project.deps_paths()
