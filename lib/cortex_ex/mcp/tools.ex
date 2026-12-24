@@ -20,6 +20,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Requests,
     CortexEx.MCP.Tools.Runtime,
     CortexEx.MCP.Tools.RuntimeCode,
+    CortexEx.MCP.Tools.Benchmark,
     CortexEx.MCP.Tools.Ets,
     CortexEx.MCP.Tools.Sockets,
     CortexEx.MCP.Tools.Diagnose,
@@ -53,7 +54,7 @@ defmodule CortexEx.MCP.Tools do
 
   @doc "Tools visible to a caller with the given permissions."
   def list_for(permissions) do
-    for tool <- list_all(), allowed?(permissions, tool.access) do
+    for tool <- list_all(), allowed?(permissions, required_access(tool, permissions)) do
       cond do
         tool.name == "run_check" and allowed?(permissions, :intrusive) ->
           RunCheck.tool(true)
@@ -108,7 +109,7 @@ defmodule CortexEx.MCP.Tools do
               :read_data
 
             _ ->
-              tool.access
+              required_access(tool, permissions)
           end
 
         if allowed?(permissions, access) or
@@ -122,6 +123,13 @@ defmodule CortexEx.MCP.Tools do
         end
     end
   end
+
+  # Check permanent write access before considering a temporary intrusive grant.
+  defp required_access(%{requires_write: true, access: access}, permissions) do
+    if allowed?(permissions, :write), do: access, else: :write
+  end
+
+  defp required_access(tool, _permissions), do: tool.access
 
   # :read returns metadata; :read_data returns application data (state, rows,
   # params, log and error text); :write changes something.

@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#benchmark">Benchmark</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -333,6 +333,14 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
 <h3 id="grafana">Como investigar no Grafana</h3>
 <p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
+</section>
+
+<section id="benchmark">
+<h2>A otimização manteve o resultado?</h2>
+<p>Com o Mix em ambiente de teste, <a href="../README.md#comparing-functions-in-tests">cadastre duas funções sem argumentos</a> que usem as mesmas entradas. O MCP aceita apenas os identificadores cadastrados. Membros precisam de <code>can_write</code> e acesso intrusivo.</p>
+<pre><code>{"name":"benchmark","arguments":{"baseline":"calculate_v1","candidate":"calculate_v2","iterations":100,"warmup":10,"timeout_ms":1000}}</code></pre>
+<p>Comece por <code>equivalent</code> e <code>mismatches</code>. Cada par medido passa por uma comparação estrita. Por exemplo, 1 e 1.0 divergem. Compare a média e o P95 em microssegundos, as operações por segundo estimadas e as reduções médias por chamada. As medições incluem o custo da instrumentação.</p>
+<p>O exemplo usa os valores padrão. Cada função recebe até 100 chamadas de aquecimento e de 1 a 1.000 chamadas medidas. O tempo total permitido vai de 1 a 5.000 ms e inclui o aquecimento. O nó permite uma comparação por vez, com chamadas sequenciais em processos separados. Use funções puras com retornos pequenos. Encerrar os processos não desfaz efeitos externos, como gravações em banco.</p>
 </section>
 
 <section id="origem">

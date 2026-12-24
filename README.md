@@ -75,6 +75,7 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
+| `benchmark` | Compare approved functions under Mix in the test environment |
 | `module_code` | Locate compiled Elixir functions and inspect macro expansion metadata |
 | `stale_code` | Compare loaded BEAM code with disk and locate old stack references |
 | `native_code` | List loaded modules with native functions (NIFs) |
@@ -142,6 +143,7 @@ a permission level. The five access levels are listed below.
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `module_code`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
+| `:write` + `:intrusive` | `benchmark` | members with `can_write` and either `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
 
 Members start with all three flags off. Admins have every permission. `can_write` includes data access, because
@@ -437,6 +439,40 @@ or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Comparing functions in tests
+
+The `benchmark` tool requires a running Mix process with `Mix.env() == :test`.
+It is disabled by default. Register trusted, deterministic, zero-argument
+functions in the host application’s `config/test.exs`. Both wrappers should
+use the same fixed inputs.
+
+```elixir
+config :cortex_ex, benchmark: %{
+  "calculate_v1" => {MyApp.Benchmarks, :calculate_v1},
+  "calculate_v2" => {MyApp.Benchmarks, :calculate_v2}
+}
+```
+
+```json
+{"name":"benchmark","arguments":{"baseline":"calculate_v1","candidate":"calculate_v2","iterations":100,"warmup":10,"timeout_ms":1000}}
+```
+
+The example uses the defaults. Each function receives 0–100 warmup calls
+followed by 1–1,000 measured calls. The overall 1–5,000 ms budget includes
+warmup. One comparison runs per node. Each side gets a dedicated linked
+process and calls run sequentially, alternating which side goes first.
+Process isolation does not undo database writes, messages, I/O or other
+external effects. Register only pure functions with small results. Avoid
+blocking native calls and functions that spawn processes or trap exits.
+
+Check `equivalent` and `mismatches` before comparing `mean_us`, `p95_us`,
+`mean_reductions` and `ops_per_second`. Equality uses `===` for each measured
+pair. Throughput is estimated from timed calls alone and is null when total
+elapsed time is zero. Measurement overhead can dominate very short calls.
+The MCP audit records actor and status without arguments or return values.
+Members need both write and intrusive access. The usual admin permissions
+apply, including full access in unauthenticated mode. Keep test endpoints private.
 
 ### Compiled definition locations
 
