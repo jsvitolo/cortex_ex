@@ -11,8 +11,8 @@ defmodule CortexEx.RequestTracker do
     GenServer.start_link(__MODULE__, [], name: __MODULE__)
   end
 
-  def track_request(conn, duration_ms) do
-    GenServer.cast(__MODULE__, {:track, conn, duration_ms})
+  def track_request(conn, duration_ms, id \\ generate_id()) do
+    GenServer.cast(__MODULE__, {:track, conn, duration_ms, id})
   end
 
   def get_recent_requests(limit \\ 50) do
@@ -39,13 +39,17 @@ defmodule CortexEx.RequestTracker do
   end
 
   @impl true
-  def handle_cast({:track, conn, duration_ms}, state) do
-    entry = build_entry(conn, duration_ms)
+  def handle_cast({:track, conn, duration_ms, id}, state) do
+    entry = build_entry(conn, duration_ms, id)
     requests = [entry | state.requests] |> Enum.take(state.max_size)
     {:noreply, %{state | requests: requests}}
   end
 
   @impl true
+  def handle_call(:completed_ids, _from, state) do
+    {:reply, MapSet.new(state.requests, & &1.id), state}
+  end
+
   def handle_call(:diagnostic_sample, _from, state) do
     {:reply, Enum.map(state.requests, &Map.take(&1, [:timestamp, :duration_ms, :endpoint])),
      state}
@@ -86,9 +90,9 @@ defmodule CortexEx.RequestTracker do
 
   # -- Private helpers --
 
-  defp build_entry(conn, duration_ms) do
+  defp build_entry(conn, duration_ms, id) do
     %{
-      id: generate_id(),
+      id: id,
       method: conn.method,
       path: conn.request_path,
       endpoint: endpoint(conn),
@@ -190,8 +194,9 @@ defmodule CortexEx.RequestTracker do
     "curl #{method_flag} '#{url}'#{data_flag}" |> String.trim()
   end
 
-  defp generate_id do
+  @doc false
+  def generate_id do
     unix_ms = System.system_time(:millisecond)
-    "req-#{unix_ms}-#{:erlang.unique_integer([:positive]) |> rem(0xFFFF)}"
+    "req-#{unix_ms}-#{:erlang.unique_integer([:positive])}"
   end
 end

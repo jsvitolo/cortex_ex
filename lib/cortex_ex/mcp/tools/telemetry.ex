@@ -41,7 +41,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
         access: :read_data,
         description: """
         Returns Ecto query events that exceeded the given duration threshold.
-        Each entry includes SQL, total duration (ms), source, and params.
+        Each entry includes SQL, total duration (ms) and source. Bound parameters are omitted.
         """,
         inputSchema: %{
           type: "object",
@@ -118,7 +118,7 @@ defmodule CortexEx.MCP.Tools.Telemetry do
           event: format_event_name(e.name),
           sql: truncate_string(meta[:query] || meta["query"] || ""),
           source: to_string(meta[:source] || meta["source"] || ""),
-          params: inspect_params(meta[:params] || meta["params"]),
+          params: "",
           repo: to_string(meta[:repo] || meta["repo"] || ""),
           duration_ms: native_to_ms(total_duration(m)),
           queue_time_ms: native_to_ms(Map.get(m, :queue_time)),
@@ -215,9 +215,6 @@ defmodule CortexEx.MCP.Tools.Telemetry do
   end
 
   defp truncate_string(other), do: inspect(other)
-
-  defp inspect_params(nil), do: ""
-  defp inspect_params(params), do: inspect(params, limit: 20, printable_limit: 500)
 
   defp extract_method(meta) do
     cond do

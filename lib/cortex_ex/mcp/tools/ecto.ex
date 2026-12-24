@@ -5,6 +5,26 @@ defmodule CortexEx.MCP.Tools.Ecto do
     if ecto_available?() do
       [
         %{
+          name: "ecto_diagnose",
+          access: :read_data,
+          description:
+            "Group Ecto SQL fingerprints by completed request and repo. Flag possible N+1 reads and compare execution with pool wait. Use the internal id from get_recent_requests.",
+          inputSchema: %{
+            type: "object",
+            additionalProperties: false,
+            properties: %{
+              request_id: %{
+                type: "string",
+                description: "Internal id from get_recent_requests, not the HTTP header"
+              },
+              window_seconds: %{type: "integer", minimum: 1, maximum: 3600, default: 60},
+              min_repetitions: %{type: "integer", minimum: 2, maximum: 100, default: 3},
+              limit: %{type: "integer", minimum: 1, maximum: 100, default: 20}
+            }
+          },
+          callback: &CortexEx.Diagnostics.EctoQueries.run/1
+        },
+        %{
           name: "ecto_schemas",
           access: :read,
           description: """
