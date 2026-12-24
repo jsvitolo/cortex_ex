@@ -63,6 +63,37 @@ defmodule CortexEx.TelemetryTracker do
 
   def record([:phoenix, :live_view | _], _, _), do: :ok
 
+  def record([:oban, :job, event] = name, measurements, meta) when event in [:stop, :exception] do
+    case TelemetryOperations.project(name, measurements, meta) do
+      {{:job, worker}, duration, _} = operation ->
+        job = meta[:job] || %{}
+        queue = meta[:queue] || Map.get(job, :queue)
+        attempt = meta[:attempt] || Map.get(job, :attempt)
+
+        instance =
+          case meta[:conf] do
+            %{name: id} -> CortexEx.Diagnostics.ObanQueues.instance(id)
+            _ -> nil
+          end
+
+        label =
+          if is_binary(queue) and byte_size(queue) in 1..256 and String.valid?(queue),
+            do: :binary.copy(queue)
+
+        data = %{
+          instance: instance,
+          queue: label,
+          worker: worker,
+          retry: is_integer(attempt) and attempt > 1
+        }
+
+        GenServer.cast(__MODULE__, {:oban_event, name, duration, operation, data})
+
+      _ ->
+        :ok
+    end
+  end
+
   def record(event_name, measurements, metadata) do
     GenServer.cast(__MODULE__, {:record, event_name, measurements, metadata})
   end
@@ -156,6 +187,22 @@ defmodule CortexEx.TelemetryTracker do
     {:reply, :ok, %{state | attached?: false}}
   end
 
+  def handle_call({:oban_sample, seconds}, _, state) do
+    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+
+    events =
+      for %{
+            operation: {{:job, _}, _, _},
+            metadata: %{instance: name, queue: q, retry: _, worker: _}
+          } = e <- recent,
+          is_binary(name),
+          is_binary(q),
+          do: e
+
+    {:reply, {events, length(recent) == state.max_size, state.attached?}, state}
+  end
+
   def handle_call({:live_view_sample, seconds}, _, state) do
     cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
     recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
@@ -233,6 +280,16 @@ defmodule CortexEx.TelemetryTracker do
   def handle_cast({:record, event_name, measurements, metadata}, state) do
     entry = build_entry(event_name, measurements, metadata)
     store_event(state, entry)
+  end
+
+  def handle_cast({:oban_event, name, duration, operation, data}, state) do
+    store_event(state, %{
+      name: name,
+      operation: operation,
+      measurements: %{duration: duration},
+      metadata: data,
+      timestamp: DateTime.utc_now()
+    })
   end
 
   def handle_cast({:projected, name, operation}, state) do

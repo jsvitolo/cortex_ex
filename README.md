@@ -58,6 +58,7 @@ end
 | `supervision_tree` | Supervision tree of the running application |
 | `process_info` | Detailed info about a specific process |
 | `oban_queues` | Oban queues with concurrency limits |
+| `oban_diagnose` | Local producer status, worker timings, progress and optional database backlog |
 | `oban_workers` | Oban worker modules |
 | `failed_jobs` | Recently failed Oban jobs |
 | `retry_job` | Retry a failed Oban job |
@@ -132,8 +133,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -427,10 +428,53 @@ When findings are present, `conclusions` correlates the returned BEAM findings
 with the last 60 seconds of retained application events, comparing HTTP p95 and
 exception counts against the preceding minute. It includes slow Ecto/Phoenix
 telemetry, warning or higher logs for matching PIDs, and a snapshot of paused
-or fully occupied local queues on supported default Oban instances. The
+or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Oban queue diagnostics
+
+Call `oban_diagnose` with `{}` to list local producers. Copy the exact
+`instance` and `queue` from a row to narrow the inspection.
+
+```json
+{"name":"oban_diagnose","arguments":{"instance":"Oban","queue":"orders","window_seconds":60}}
+{"name":"oban_diagnose","arguments":{"instance":"Oban","queue":"orders","server":true}}
+```
+
+The local mode requires `read` and runs no SQL. It checks up to 32 producers
+concurrently with a 100 ms timeout per producer. It supports atom and string
+instance names. Check `omitted` for additional matches. A configured queue
+without a local producer does not appear. Compare the startup setting
+`configured_limit` with the current `limit` and `running` count. A paused
+producer may still have running jobs. Saturation means all slots are occupied
+and can occur without a backlog.
+
+`workers` ranks timed attempts by p95 duration for each instance and queue.
+`retry_attempts` counts finished attempts numbered above one, including
+successful retries. The default window is 60 seconds (1–3600), with 10 workers
+per queue (1–50). Check `buffer_capped` and `telemetry_attached` before
+interpreting missing events. The shared tracker omits job arguments, results
+and exception details for these events.
+
+Flight Recorder stores local queue summaries in `sample.oban.queues`.
+`progress.no_progress_observed` indicates four consecutive samples with
+the same nonempty set of running job IDs on one unpaused producer. Check
+`observed_ms` against normal worker duration. Long jobs can be healthy.
+A pause, missing sample, producer restart or change of jobs breaks the
+sequence. Progress tracking supports up to 1,000 running jobs per producer.
+The recorder keeps IDs only for comparison in memory and omits them from
+history and tool output.
+
+With `read_data`, set `server: true` and specify both filters to run two
+read-only queries on the selected instance's repository and prefix. Each
+uses a 500 ms timeout and disables checkout queueing. Counts for available
+and retryable jobs are capped at 100 with separate truncation flags.
+`oldest_available_ms` measures elapsed time since the earliest scheduled
+timestamp among available jobs. The database sample covers every node or
+instance sharing that repository, prefix and queue. If the queries fail,
+local evidence remains available and `server.status` is `unavailable`.
 
 ### LiveView diagnostics
 

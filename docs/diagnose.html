@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -156,7 +156,7 @@ end</pre>
 <dt>Telemetria e logs</dt>
 <dd>O relatório mostra volume e duração máxima de eventos Ecto de pelo menos 100 ms e Phoenix de pelo menos 500 ms. Uma requisição pode gerar vários eventos. Os logs entram como contagens de avisos ou níveis superiores apenas para PIDs dos achados. O diagnóstico omite URLs, parâmetros, SQL e textos dos logs.</dd>
 <dt>Oban e localização</dt>
-<dd>Quando a instância padrão oferece <code>check_all_queues/0</code>, o relatório mostra filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
+<dd>O relatório identifica por instância as filas locais pausadas ou com todas as vagas ocupadas no momento da consulta. Isso não mede quantos jobs aguardam. Quando a BEAM informa arquivo e linha, <code>evidence.location</code> indica onde o processo estava durante a coleta.</dd>
 </dl>
 <aside>Confira <code>unavailable_sources</code> para identificar falhas e tempos de espera excedidos. As contagens dependem dos eventos retidos em memória e podem ser parciais em períodos de alto volume. Cada lista de requisições, erros, logs ou filas mostra até cinco grupos.</aside>
 </section>
@@ -333,6 +333,16 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
 <h3 id="grafana">Como investigar no Grafana</h3>
 <p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
+</section>
+
+<section id="oban">
+<h2>Por que os jobs do Oban deixaram de avançar?</h2>
+<p>Use <code>oban_diagnose</code> com <code>{}</code> e copie <code>instance</code> e <code>queue</code> da fila que quer investigar. A consulta local exige <code>read</code>, cobre até 32 produtores e não acessa o banco. Filas sem produtor local ficam fora da lista.</p>
+<pre><code>{"name":"oban_diagnose","arguments":{"instance":"Oban","queue":"orders","window_seconds":60}}
+{"name":"oban_diagnose","arguments":{"instance":"Oban","queue":"orders","server":true}}</code></pre>
+<p>Uma fila <code>paused</code> pode terminar jobs já iniciados. Uma fila <code>saturated</code> está usando todas as vagas. Compare o limite de configuração com o atual, a quantidade de jobs em execução, o P95 por worker e <code>retry_attempts</code>. Esse campo conta tentativas concluídas após a primeira, inclusive as bem-sucedidas.</p>
+<p>O Flight Recorder inclui <code>oban.queues</code> nas amostras. Após quatro coletas consecutivas com os mesmos jobs em execução, <code>progress.no_progress_observed</code> fica ativo. Compare <code>observed_ms</code> com a duração típica dos jobs antes de suspeitar de travamento. Pausas, reinícios e lacunas interrompem a comparação.</p>
+<p>Com <code>read_data</code>, a segunda consulta mede a idade do job disponível mais antigo desde o horário agendado e conta até 100 jobs por estado. Confira <code>available_truncated</code> e <code>retryable_truncated</code>. As duas consultas usam o repositório e o prefixo da instância selecionada. Os resultados incluem outros nós que compartilham a mesma tabela e fila. Argumentos e identificadores dos jobs ficam fora do relatório.</p>
 </section>
 
 <section id="liveview">

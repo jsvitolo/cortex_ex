@@ -35,6 +35,34 @@ defmodule CortexEx.MCP.Tools.Oban do
     if oban_available?() do
       [
         %{
+          name: "oban_diagnose",
+          access: :read,
+          description:
+            "Inspect local Oban producers, occupancy, pauses, repeated running sets and recent worker durations and retries. With read_data, server=true queries the backlog of one queue.",
+          inputSchema: %{
+            type: "object",
+            additionalProperties: false,
+            properties: %{
+              instance: %{type: "string", description: "Exact instance label from a queue row"},
+              queue: %{type: "string", description: "Exact local queue name"},
+              window_seconds: %{type: "integer", minimum: 1, maximum: 3600, default: 60},
+              limit: %{
+                type: "integer",
+                minimum: 1,
+                maximum: 50,
+                default: 10,
+                description: "Workers per queue"
+              },
+              server: %{
+                type: "boolean",
+                default: false,
+                description: "Requires read_data, instance and queue"
+              }
+            }
+          },
+          callback: &CortexEx.Diagnostics.ObanQueues.run/1
+        },
+        %{
           name: "oban_queues",
           access: :read,
           description: """
@@ -112,7 +140,11 @@ defmodule CortexEx.MCP.Tools.Oban do
                 %{name: to_string(name), limit: limit}
 
               {name, opts} when is_list(opts) ->
-                %{name: to_string(name), limit: Keyword.get(opts, :limit, "unknown"), opts: inspect(opts)}
+                %{
+                  name: to_string(name),
+                  limit: Keyword.get(opts, :limit, "unknown"),
+                  opts: inspect(opts)
+                }
 
               other ->
                 %{name: inspect(other), limit: "unknown"}
@@ -243,7 +275,9 @@ defmodule CortexEx.MCP.Tools.Oban do
 
   defp has_oban_behaviour?(mod) do
     if Code.ensure_loaded?(Oban.Worker) do
-      behaviours = mod.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+      behaviours =
+        mod.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+
       Oban.Worker in behaviours
     else
       false

@@ -9,7 +9,7 @@ defmodule CortexEx.Diagnostics.Conclusions do
     errors: ErrorTracker,
     telemetry: TelemetryTracker,
     logs: LoggerBackend,
-    oban: Oban
+    oban: CortexEx.Diagnostics.ObanQueues
   ]
 
   def enrich(%{findings: []} = report),
@@ -42,12 +42,7 @@ defmodule CortexEx.Diagnostics.Conclusions do
 
   defp sample({source, module}) do
     if source == :oban do
-      if Code.ensure_loaded?(module) and function_exported?(module, :check_all_queues, 0) and
-           Process.whereis(Oban.Registry) do
-        apply(module, :check_all_queues, [])
-      else
-        []
-      end
+      module.local().queues
     else
       GenServer.call(module, :diagnostic_sample, 100)
     end
@@ -243,12 +238,18 @@ defmodule CortexEx.Diagnostics.Conclusions do
   end
 
   defp queues(queues) do
-    for %{queue: name, running: running, limit: limit, paused: paused} <- queues,
-        is_list(running),
+    for %{queue: name, running: running, limit: limit, paused: paused} = row <- queues,
+        count = if(is_list(running), do: length(running), else: running),
+        is_integer(count),
         is_integer(limit),
         limit > 0,
-        paused or length(running) >= limit do
-      %{queue: name, running: length(running), limit: limit, paused: paused}
+        paused or count >= limit do
+      Map.merge(Map.take(row, [:instance]), %{
+        queue: name,
+        running: count,
+        limit: limit,
+        paused: paused
+      })
     end
     |> Enum.take(5)
   end
