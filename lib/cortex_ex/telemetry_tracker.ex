@@ -12,6 +12,7 @@ defmodule CortexEx.TelemetryTracker do
   @default_events [
     [:phoenix, :endpoint, :stop],
     [:phoenix, :controller, :dispatch, :stop],
+    [:phoenix, :live_view, :render, :stop],
     [:phoenix, :live_view, :mount, :stop],
     [:phoenix, :live_view, :handle_params, :stop],
     [:phoenix, :live_view, :handle_event, :stop],
@@ -48,6 +49,20 @@ defmodule CortexEx.TelemetryTracker do
   @doc """
   Manually record an event (primarily for testing or custom event forwarding).
   """
+  # Project in the emitting process. Never send a socket, assigns, params
+  # or user-supplied event names to the shared tracker.
+  def record([:phoenix, :live_view, callback, :stop] = name, %{duration: duration}, %{
+        socket: %{view: view}
+      })
+      when callback in [:mount, :handle_params, :handle_event, :render] and is_atom(view) and
+             not is_nil(view) and is_integer(duration) and duration >= 0 do
+    {:memory, bytes} = Process.info(self(), :memory)
+    meta = %{view: view, pid: inspect(self()), memory_bytes: bytes}
+    GenServer.cast(__MODULE__, {:record, name, %{duration: duration}, meta})
+  end
+
+  def record([:phoenix, :live_view | _], _, _), do: :ok
+
   def record(event_name, measurements, metadata) do
     GenServer.cast(__MODULE__, {:record, event_name, measurements, metadata})
   end
@@ -139,6 +154,26 @@ defmodule CortexEx.TelemetryTracker do
   def handle_call(:detach, _from, state) do
     if state.attached?, do: do_detach()
     {:reply, :ok, %{state | attached?: false}}
+  end
+
+  def handle_call({:live_view_sample, seconds}, _, state) do
+    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+
+    events =
+      for %{
+            name: [:phoenix, :live_view, callback, :stop],
+            measurements: %{duration: duration},
+            metadata: %{pid: pid, view: view, memory_bytes: bytes}
+          } <- recent,
+          callback in [:mount, :render, :handle_event, :handle_params],
+          is_integer(duration),
+          is_binary(pid),
+          is_atom(view),
+          is_integer(bytes),
+          do: %{callback: callback, duration: duration, pid: pid, view: view, memory_bytes: bytes}
+
+    {:reply, {events, length(recent) == state.max_size, state.attached?}, state}
   end
 
   def handle_call({:operation_sample, prefix, seconds}, _, state) do

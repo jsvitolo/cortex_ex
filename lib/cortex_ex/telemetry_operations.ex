@@ -149,7 +149,8 @@ defmodule CortexEx.TelemetryOperations do
     :exit, _ -> []
   end
 
-  defp stats(group) do
+  @doc false
+  def stats(group) do
     values = group |> Enum.map(&elem(&1, 1)) |> Enum.sort()
     count = length(values)
     units = System.convert_time_unit(1, :second, :native)
