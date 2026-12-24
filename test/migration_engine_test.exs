@@ -3,11 +3,11 @@ defmodule CortexEx.MigrationEngineTest do
   alias CortexEx.Migration
 
   test "release version and invalid bounds do not require a database" do
-    assert Migration.current_version() == 4
+    assert Migration.current_version() == 5
     assert_raise ArgumentError, fn -> Migration.down(verison: 4) end
     assert_raise ArgumentError, fn -> Migration.up(version: 2, version: 3) end
 
-    for value <- [nil, 0, -1, 5, 1.5, "2"] do
+    for value <- [nil, 0, -1, 6, 1.5, "2"] do
       assert_raise ArgumentError, fn -> Migration.up(version: value) end
       assert_raise ArgumentError, fn -> Migration.down(version: value) end
     end
@@ -28,7 +28,7 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
 
       def up do
         :ok = Migration.up()
-        4 = Migration.migrated_version()
+        5 = Migration.migrated_version()
       end
 
       def down, do: Migration.down()
@@ -41,6 +41,12 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
         CortexEx.Migrations.V01.up(prefix: prefix())
         CortexEx.Migrations.V02.up(prefix: prefix())
       end
+    end
+
+    defmodule V5 do
+      use Ecto.Migration
+      def up, do: Migration.up(version: 5)
+      def down, do: Migration.down(version: 5)
     end
 
     defmodule V4 do
@@ -137,7 +143,7 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
         assert_received {:ddl, _marker}
         refute_received {:ddl, _}
 
-        :ok = Ecto.Migrator.up(Repo, 5, Install, opts)
+        :ok = Ecto.Migrator.up(Repo, 5, V4, opts)
         refute_received {:ddl, _}
       after
         :telemetry.detach(id)
@@ -147,14 +153,28 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
     test "schema-local version, install, repeated up, inclusive down and uninstall", %{opts: opts} do
       assert version() == 0
       assert :ok = Ecto.Migrator.up(Repo, 1, Install, opts)
-      assert version() == 4
-      assert comment() == "cortex_ex:version=4"
+      assert version() == 5
+      assert comment() == "cortex_ex:version=5"
       assert :ok = Ecto.Migrator.up(Repo, 4, V4, opts)
       assert :ok = Ecto.Migrator.down(Repo, 4, V4, opts)
       assert version() == 3
       assert comment() == "cortex_ex:version=3"
       assert :ok = Ecto.Migrator.down(Repo, 1, Install, opts)
       assert version() == 0
+    end
+
+    test "v5 upgrade and rollback leave permanent permissions, grants and audit history intact",
+         %{opts: opts} do
+      :ok = Ecto.Migrator.up(Repo, 4, V4, opts)
+      Repo.query!("COMMENT ON TABLE cortex_ex_users IS NULL")
+      assert version() == 4
+      :ok = Ecto.Migrator.up(Repo, 5, V5, opts)
+      assert version() == 5
+      assert Repo.query!("SELECT count(*) FROM cortex_ex_incidents").rows == [[0]]
+      :ok = Ecto.Migrator.down(Repo, 5, V5, opts)
+      assert version() == 4
+      assert Repo.query!("SELECT to_regclass('cortex_ex_incidents')").rows == [[nil]]
+      assert Repo.query!("SELECT count(*) FROM cortex_ex_grants").rows == [[0]]
     end
 
     test "a legacy schema is read without writes and adopts the marker on change", %{opts: opts} do
@@ -216,7 +236,7 @@ if System.get_env("CORTEX_TEST_POSTGRES_URL") do
       end
 
       :ok = Ecto.Migrator.up(Repo, 1, Install, opts)
-      Repo.query!("COMMENT ON TABLE cortex_ex_users IS 'cortex_ex:version=5'")
+      Repo.query!("COMMENT ON TABLE cortex_ex_users IS 'cortex_ex:version=6'")
       assert_raise RuntimeError, ~r/newer/, fn -> Ecto.Migrator.down(Repo, 1, Install, opts) end
       Repo.query!("COMMENT ON TABLE cortex_ex_users IS 'cortex_ex:version=2'")
       assert_raise RuntimeError, ~r/does not match/, fn -> version() end

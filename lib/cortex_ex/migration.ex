@@ -27,6 +27,7 @@ if Code.ensure_loaded?(Ecto.Migration) do
       * 2 — can_read_data
       * 3 — can_intrusive
       * 4 — temporary grants
+      * 5 — incident and snapshot archive
     """
 
     import Ecto.Migration, only: [direction: 0, flush: 0]
@@ -36,7 +37,8 @@ if Code.ensure_loaded?(Ecto.Migration) do
       1 => CortexEx.Migrations.V01,
       2 => CortexEx.Migrations.V02,
       3 => CortexEx.Migrations.V03,
-      4 => CortexEx.Migrations.V04
+      4 => CortexEx.Migrations.V04,
+      5 => CortexEx.Migrations.V05
     }
     @current_version map_size(@versions)
 

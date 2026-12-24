@@ -438,12 +438,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="persistence" data-p="Alta">
 <summary><span class="num">M16</span><span class="title"><code>persistence</code><b>Persistência opcional do histórico de observabilidade</b><span class="question">Como investigar um incidente após um deploy ou reinício do nó?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Alta</span><span>Acesso proposto · read para agregados e read_data para dados da aplicação</span><a href="#persistence">Link direto</a></div>
+<div class="meta"><span>Complexidade · Alta</span><span>Acesso · read para resumos e read_data para evidências</span><a href="diagnose.html#incidentes">Guia de uso</a><a href="#persistence">Link direto</a></div>
 <div class="grid">
-<div><b>Escopo</b><p>Manter ETS como padrão e permitir salvar amostras do Flight Recorder e incidentes por nó, versão e horário. Priorizar PostgreSQL para clusters e avaliar SQLite para uso local. Estender depois a métricas de Telemetry, erros, requisições e logs.</p></div>
+<div><b>Escopo</b><p>Manter ETS como padrão e permitir salvar amostras do Flight Recorder e incidentes por nó, versão e horário. A V05 usa PostgreSQL com gravação opcional de amostras de rotina. SQLite, erros, requisições e logs ficam para avaliação futura.</p></div>
 <div><b>Dependências e cuidados</b><p>Gravar lotes em segundo plano com fila limitada e contabilizar descartes. Remover dados sensíveis antes da gravação, definir retenção por categoria e excluir registros expirados automaticamente.</p></div>
 <div><b>Como validar</b><p>Reiniciar um nó e comparar amostras salvas antes e depois do deploy. Simular indisponibilidade do banco sem bloquear a aplicação. Verificar isolamento por nó, permissões, expiração e funcionamento sem banco configurado.</p></div>
 </div>
+<div class="example">Exemplo de uso</div><pre><code>{"name":"incident_history","arguments":{"node":"api-a","limit":10}}</code></pre>
 </div>
 </details>
 <details id="migration_engine" data-p="Alta">

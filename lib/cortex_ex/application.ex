@@ -22,12 +22,15 @@ defmodule CortexEx.Application do
         CortexEx.TelemetryTracker,
         CortexEx.Diagnostics.Cache,
         CortexEx.Diagnostics.RabbitMQ,
-        CortexEx.BroadwayTracker,
-        CortexEx.Recorder,
-        CortexEx.Users.Cache,
-        CortexEx.Cluster,
-        CortexEx.Audit
-      ] ++ auth_children()
+        CortexEx.BroadwayTracker
+      ] ++
+        CortexEx.Recorder.Archive.children() ++
+        [
+          CortexEx.Recorder,
+          CortexEx.Users.Cache,
+          CortexEx.Cluster,
+          CortexEx.Audit
+        ] ++ auth_children()
 
     opts = [strategy: :one_for_one, name: CortexEx.Supervisor]
     Supervisor.start_link(children, opts)
