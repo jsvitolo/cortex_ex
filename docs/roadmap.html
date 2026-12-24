@@ -415,13 +415,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="module_code" data-p="Média">
 <summary><span class="num">M14</span><span class="title"><code>module_code</code><b>Origem de código compilado</b><span class="question">Qual macro gerou a função que aparece na pilha?</span></span><span class="tag">Média</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média</span><span>Acesso proposto · read_data</span><a href="#module_code">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read_data</span><a href="diagnose.html#origem">Guia de uso</a><a href="#module_code">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Relacionar módulo, função, arquivo e linha a metadados de expansão e código compilado disponível.</p></div>
 <div><b>Dependências e cuidados</b><p>Restringir módulos e tamanho da resposta. Depender das informações de depuração presentes no BEAM.</p></div>
 <div><b>Como validar</b><p>Validar uma função escrita à mão, outra gerada e um release sem debug info.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"module_code","arguments":{"module":"MyApp.Worker","function":"perform","arity":1}}</code></pre>
 </div>
 </details>
 <details id="benchmark" data-p="Média">

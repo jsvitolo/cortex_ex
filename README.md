@@ -75,6 +75,7 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
+| `module_code` | Locate compiled Elixir functions and inspect macro expansion metadata |
 | `stale_code` | Compare loaded BEAM code with disk and locate old stack references |
 | `native_code` | List loaded modules with native functions (NIFs) |
 | `pubsub_diagnose` | Anonymized local topics, mailbox growth and optional broadcast observations |
@@ -138,7 +139,7 @@ a permission level. The five access levels are listed below.
 | Level | Tools | Who |
 |---|---|---|
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `module_code`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -436,6 +437,29 @@ or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Compiled definition locations
+
+Use `module_code` with `read_data` to investigate a stack frame. Specify one
+loaded module. Omit `arity` to see all overloads or omit both selectors to
+list definitions. The limit defaults to 20 and accepts 1–100.
+
+```json
+{"name":"module_code","arguments":{"module":"MyApp.Worker","function":"perform","arity":1}}
+```
+
+With `debug_info: "available"`, inspect `file` and `line` for the definition,
+including private functions. For quoted definitions, `context` can identify
+the generating module and `location` can preserve the original file and line.
+The `generated` flag reflects compiler metadata. Its absence or a false value
+cannot rule out macro expansion. The exact macro name may be unavailable.
+
+The tool compares BEAM code checksums before reading metadata. It skips
+BEAMs and declared expanded debug chunks over 8 MiB. Safe decoding may
+reject names unknown to the VM. In that case `docs_only` reports public
+source annotations when available. Other fallback states, including
+`missing`, `code_mismatch` and `beam_unavailable`, return matching live
+exports only. Results omit directory paths, bodies and literal values.
 
 ### Runtime code diagnostics
 

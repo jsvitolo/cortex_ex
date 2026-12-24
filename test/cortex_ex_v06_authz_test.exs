@@ -14,7 +14,7 @@ defmodule CortexExV06AuthzTest do
   @writer {:member, %{write: true, read_data: false, intrusive: false}}
 
   @read_data_tools ~w(app_config crash_dump ecto_diagnose ets_analysis ets_lookup failed_jobs genserver_state get_config get_error_detail
-                      get_errors get_logs get_request_detail incident_snapshot live_view_assigns pubsub_topology recent_errors replay_request
+                      get_errors get_logs get_request_detail incident_snapshot live_view_assigns module_code pubsub_topology recent_errors replay_request
                       slow_queries sync_errors_to_memory telemetry_metrics)
 
   setup do
