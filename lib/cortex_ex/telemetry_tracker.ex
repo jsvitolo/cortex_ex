@@ -95,7 +95,14 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   def record(event_name, measurements, metadata) do
-    GenServer.cast(__MODULE__, {:record, event_name, measurements, metadata})
+    name = Enum.map(List.wrap(event_name), &to_atom_safe/1)
+
+    if List.last(name) == :query do
+      entry = CortexEx.Diagnostics.EctoQueries.project(name, measurements, metadata)
+      GenServer.cast(__MODULE__, {:query, entry})
+    else
+      GenServer.cast(__MODULE__, {:record, name, measurements, metadata})
+    end
   end
 
   @doc """
@@ -187,6 +194,13 @@ defmodule CortexEx.TelemetryTracker do
     {:reply, :ok, %{state | attached?: false}}
   end
 
+  def handle_call({:ecto_sample, seconds}, _, state) do
+    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+    samples = for %{ecto: sample} <- recent, do: sample
+    {:reply, {samples, length(recent) == state.max_size, state.attached?}, state}
+  end
+
   def handle_call({:oban_sample, seconds}, _, state) do
     cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
     recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
@@ -242,7 +256,7 @@ defmodule CortexEx.TelemetryTracker do
       state.events
       |> filter_by_event(filter)
       |> Enum.take(limit)
-      |> Enum.map(&Map.delete(&1, :operation))
+      |> Enum.map(&Map.drop(&1, [:operation, :ecto]))
 
     {:reply, result, state}
   end
@@ -282,6 +296,9 @@ defmodule CortexEx.TelemetryTracker do
     store_event(state, entry)
   end
 
+  def handle_cast({:query, projected}, state),
+    do: store_event(state, CortexEx.Diagnostics.EctoQueries.entry(projected))
+
   def handle_cast({:oban_event, name, duration, operation, data}, state) do
     store_event(state, %{
       name: name,
@@ -316,16 +333,8 @@ defmodule CortexEx.TelemetryTracker do
         [:phoenix, :router_dispatch, :exception] ->
           project_event(event_name, measurements, metadata)
 
-        [:ecto, :repo, :query] ->
-          record(event_name, measurements, metadata)
-
         _ ->
-          if List.last(event_name) == :query do
-            result = if match?({:error, _}, metadata[:result]), do: {:error, nil}
-            record(event_name, measurements, %{query: metadata[:query], result: result})
-          else
-            record(event_name, measurements, metadata)
-          end
+          record(event_name, measurements, metadata)
       end
     catch
       _, _ -> :ok
@@ -390,20 +399,13 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   defp build_entry(event_name, measurements, metadata) do
-    name = Enum.map(List.wrap(event_name), &to_atom_safe/1)
-    operation = TelemetryOperations.project(name, measurements, metadata)
-
-    if List.last(name) == :query and name != [:ecto, :repo, :query] do
-      compact(name, operation)
-    else
-      %{
-        name: name,
-        operation: operation,
-        measurements: sanitize_measurements(measurements),
-        metadata: sanitize_metadata(metadata),
-        timestamp: DateTime.utc_now()
-      }
-    end
+    %{
+      name: event_name,
+      operation: TelemetryOperations.project(event_name, measurements, metadata),
+      measurements: sanitize_measurements(measurements),
+      metadata: sanitize_metadata(metadata),
+      timestamp: DateTime.utc_now()
+    }
   end
 
   defp compact(name, operation) do

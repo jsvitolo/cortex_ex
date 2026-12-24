@@ -378,13 +378,13 @@ footer{padding:30px 0;font-size:14px}
 <details id="ecto_diagnose" data-p="Alta">
 <summary><span class="num">M11</span><span class="title"><code>ecto_diagnose</code><b>Consultas repetidas e N+1</b><span class="question">Uma requisição dispara consultas demais?</span></span><span class="tag">Alta</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso proposto · read_data</span><a href="#ecto_diagnose">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média a alta</span><span>Acesso · read_data</span><a href="diagnose.html#ecto">Guia de uso</a><a href="#ecto_diagnose">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Agrupar consultas por assinatura e requisição, detectar padrões N+1 e cruzar execução com espera pelo pool.</p></div>
 <div><b>Dependências e cuidados</b><p>Normalizar SQL e correlacionar identificadores sem armazenar parâmetros. Indicar ausência de vínculo entre eventos.</p></div>
 <div><b>Como validar</b><p>Comparar carregamento em laço e preload. Não agrupar chamadas de requests diferentes como N+1.</p></div>
 </div>
-
+<div class="example">Exemplo de uso</div><pre><code>{"name":"ecto_diagnose","arguments":{"window_seconds":60,"min_repetitions":3}}</code></pre>
 </div>
 </details>
 <details id="pubsub_diagnose" data-p="Média">

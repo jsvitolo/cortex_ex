@@ -70,6 +70,7 @@ end
 |------|-------------|
 | `telemetry_metrics` | Recent events or latency percentiles, volume and errors by operation |
 | `slow_queries` | Ecto queries exceeding duration threshold |
+| `ecto_diagnose` | Repeated query fingerprints, potential N+1 reads and pool wait per request |
 | `slow_requests` | HTTP requests exceeding duration threshold |
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
@@ -134,7 +135,7 @@ a permission level. The five access levels are listed below.
 | Level | Tools | Who |
 |---|---|---|
 | `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -432,6 +433,49 @@ or fully occupied local queues on supported Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Ecto query diagnostics
+
+With `read_data`, use `ecto_diagnose` to compare repeated queries within
+one completed HTTP request. The tool reads local telemetry and runs no SQL.
+Place the request tracker before the router in your endpoint and subscribe to
+the actual telemetry prefix of each repo at startup.
+
+```elixir
+# endpoint.ex
+plug CortexEx.RequestTracker.Plug
+
+# config.exs
+config :cortex_ex, :ecto_telemetry_prefixes, [[:my_app, :repo]]
+```
+
+```json
+{"name":"ecto_diagnose","arguments":{"window_seconds":60,"min_repetitions":3}}
+{"name":"ecto_diagnose","arguments":{"request_id":"req-1704067200000-1234"}}
+```
+
+Copy the internal `id` from `get_recent_requests` into `request_id`.
+The HTTP header can repeat across requests. Each group uses the internal
+ID, repo, event prefix and normalized SQL fingerprint. Three successful
+SELECTs in one group flag a possible N+1 by default. Repeated reads may be
+intentional. Compare the same request with and without a batched preload.
+
+- `query_ms` and `queue_ms` sum execution time and checkout wait separately.
+  The sample counts indicate coverage. Missing measurements yield null.
+- `unlinked_in_window` counts queries outside confirmed requests, including
+  separate task processes, incomplete requests and evicted request records.
+  `unlinked_groups` shows those fingerprints separately when no ID is selected.
+  These groups never trigger N+1. Missing or oversized SQL (over 8 KiB)
+  and events without usable timing are excluded from matching.
+- The shared telemetry buffer and request history each retain up to 2,000
+  entries by default. Check `buffer_capped` and `telemetry_attached`.
+  The window accepts 1–3600 seconds, the repetition threshold 2–100 and
+  the limit 1–100 per list (default 20).
+
+The report omits SQL, bound parameters and result rows. Ecto telemetry no
+longer retains bound parameters, so the legacy `slow_queries.params` field
+is empty. The default Ecto prefix still retains SQL text for `slow_queries`.
+Use parameterized queries to keep sensitive literals out of that text.
 
 ### Oban queue diagnostics
 
