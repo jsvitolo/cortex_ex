@@ -1,15 +1,45 @@
 defmodule CortexEx.MCP.Tools.LiveView do
   @moduledoc false
+  alias CortexEx.Diagnostics.LiveView
+  alias CortexEx.MCP.Tools.Runtime
 
   def tools do
     if live_view_available?() do
       [
         %{
+          name: "liveview_diagnose",
+          access: :read,
+          description:
+            "Group active LiveViews by module and compare process memory across recent callbacks. Rank callback latency by p95. With read_data, assign_sizes=true measures one PID without returning values.",
+          inputSchema: %{
+            type: "object",
+            additionalProperties: false,
+            properties: %{
+              pid: %{type: "string", description: "Exact local LiveView PID"},
+              limit: %{type: "integer", minimum: 1, maximum: 50, default: 10},
+              window_seconds: %{type: "integer", minimum: 1, maximum: 3600, default: 60},
+              assign_sizes: %{
+                type: "boolean",
+                default: false,
+                description: "Estimate serialized sizes. Requires pid and read_data."
+              },
+              compare_ms: %{
+                type: "integer",
+                minimum: 50,
+                maximum: 1000,
+                description:
+                  "Take a second assign size sample after this interval. Requires assign_sizes."
+              }
+            }
+          },
+          callback: &LiveView.run/1
+        },
+        %{
           name: "live_views",
           access: :read,
           description: """
           Lists all active Phoenix.LiveView processes.
-          Each entry includes: pid, module, assigns_keys (list of assign names), and connected_at.
+          Reports PID, module and transport PID without reading socket state.
           Only available when Phoenix.LiveView is loaded.
           """,
           inputSchema: %{type: "object", properties: %{}},
@@ -48,7 +78,6 @@ defmodule CortexEx.MCP.Tools.LiveView do
     else
       entries =
         Process.list()
-        |> Enum.filter(&live_view?/1)
         |> Enum.map(&build_entry/1)
         |> Enum.reject(&is_nil/1)
 
@@ -64,62 +93,35 @@ defmodule CortexEx.MCP.Tools.LiveView do
     if not live_view_available?() do
       {:error, "Phoenix.LiveView is not available in this application"}
     else
-      case parse_pid(pid_str) do
-        {:ok, pid} ->
-          if Process.alive?(pid) do
-            get_assigns(pid)
-          else
-            {:error, "Process #{pid_str} is not alive"}
-          end
-
-        :error ->
-          {:error, "Invalid PID format: #{pid_str}"}
+      with {:ok, pid} <- Runtime.live_local_pid(pid_str),
+           true <- live_view?(pid) do
+        get_assigns(pid)
+      else
+        false -> {:error, "Expected a LiveView process"}
+        error -> error
       end
     end
-  rescue
-    e -> {:error, "live_view_assigns failed: #{Exception.message(e)}"}
   end
 
   def live_view_assigns(_), do: {:error, "pid parameter is required"}
 
   # ── Detection ─────────────────────────────────────────────────
 
-  def live_view?(pid) when is_pid(pid) do
-    case Process.info(pid, :dictionary) do
-      {:dictionary, dict} ->
-        case Keyword.get(dict, :"$initial_call") do
-          {Phoenix.LiveView.Channel, :init, _} -> true
-          _ -> false
-        end
-
-      _ ->
-        false
-    end
-  rescue
-    _ -> false
-  end
-
+  def live_view?(pid) when is_pid(pid), do: LiveView.identity(pid) != nil
   def live_view?(_), do: false
 
-  # ── Helpers ───────────────────────────────────────────────────
-
-  defp live_view_available? do
-    Code.ensure_loaded?(Phoenix.LiveView)
-  end
+  defp live_view_available?, do: Code.ensure_loaded?(Phoenix.LiveView)
 
   defp build_entry(pid) do
-    socket = safe_get_socket(pid)
-    assigns = get_assigns_map(socket)
+    if identity = LiveView.identity(pid) do
+      {view, transport} = identity
 
-    %{
-      pid: inspect(pid),
-      module: extract_module(socket),
-      assigns_keys: Map.keys(assigns) |> Enum.map(&to_string/1) |> Enum.sort(),
-      connected_at: extract_connected_at(pid),
-      transport_pid: extract_transport_pid(socket)
-    }
-  rescue
-    _ -> nil
+      %{
+        pid: inspect(pid),
+        module: inspect(view),
+        transport_pid: if(transport, do: inspect(transport))
+      }
+    end
   end
 
   defp safe_get_socket(pid) do
@@ -163,22 +165,6 @@ defmodule CortexEx.MCP.Tools.LiveView do
     do: inspect(mod) |> String.replace("Elixir.", "")
 
   defp extract_module(_), do: "unknown"
-
-  defp extract_connected_at(pid) do
-    case Process.info(pid, :dictionary) do
-      {:dictionary, dict} ->
-        case Keyword.get(dict, :"$initial_call") do
-          {_, _, _} -> DateTime.utc_now() |> DateTime.to_iso8601()
-          _ -> nil
-        end
-
-      _ ->
-        nil
-    end
-  end
-
-  defp extract_transport_pid(%{transport_pid: p}) when is_pid(p), do: inspect(p)
-  defp extract_transport_pid(_), do: nil
 
   defp get_assigns(pid) do
     socket = safe_get_socket(pid)
@@ -241,37 +227,4 @@ defmodule CortexEx.MCP.Tools.LiveView do
   end
 
   defp truncate_value(v), do: inspect(v, limit: 20, printable_limit: 300)
-
-  defp parse_pid(str) when is_binary(str) do
-    cleaned =
-      str
-      |> String.replace("#PID", "")
-      |> String.replace("<", "")
-      |> String.replace(">", "")
-      |> String.trim()
-
-    cleaned =
-      if String.starts_with?(cleaned, "0.") or String.contains?(cleaned, ".") do
-        cleaned
-      else
-        cleaned
-      end
-
-    try do
-      pid =
-        if String.starts_with?(cleaned, "<") or String.contains?(cleaned, ".") do
-          :erlang.list_to_pid(~c"<" ++ String.to_charlist(cleaned) ++ ~c">")
-        else
-          :erlang.list_to_pid(~c"<" ++ String.to_charlist(cleaned) ++ ~c">")
-        end
-
-      {:ok, pid}
-    rescue
-      _ -> :error
-    catch
-      _, _ -> :error
-    end
-  end
-
-  defp parse_pid(_), do: :error
 end

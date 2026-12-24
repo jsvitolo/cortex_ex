@@ -71,6 +71,7 @@ end
 | `slow_queries` | Ecto queries exceeding duration threshold |
 | `slow_requests` | HTTP requests exceeding duration threshold |
 | `live_views` | Active Phoenix LiveView processes |
+| `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
 | `pubsub_topology` | PubSub topics and subscribers |
 
@@ -131,8 +132,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -430,6 +431,43 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### LiveView diagnostics
+
+With Phoenix LiveView loaded, start with a passive report. Use a local PID
+from `processes` for a closer look at one channel.
+
+```json
+{"name":"liveview_diagnose","arguments":{"window_seconds":60,"limit":10}}
+{"name":"liveview_diagnose","arguments":{"pid":"#PID<0.121.0>","assign_sizes":true,"compare_ms":500}}
+```
+
+- `views` ranks modules by total process memory. `processes` ranks channels
+  by the change between their oldest and newest retained callback samples.
+  Fewer than two samples yield a null delta. Current process memory includes
+  heap space and messages. A positive delta alone does not establish a leak.
+- `callbacks` ranks completed mount, handle_params, handle_event and render
+  spans by p95 in milliseconds, including recently closed views. Check
+  `small_sample` before interpreting percentiles. The tracker retains the
+  view module, emitting PID, process memory, timing and callback type.
+  It discards sockets, event names, topics, parameters and assign values.
+- `window_seconds` accepts 1–3600 (default 60). `limit` applies to each list
+  separately (1–50, default 10). Check `coverage` for process sampling
+  (up to 10,000 processes), telemetry availability and shared buffer capacity
+  (2,000 events by default).
+
+Only `assign_sizes: true` reads channel state in this diagnostic. It requires
+`read_data` and a single LiveView PID. It estimates external term sizes,
+which can differ from retained heap bytes. The optional `compare_ms` (50–1000)
+takes a second snapshot and reports changes in bytes. The largest entries
+show atom keys only. Other keys contribute to the total, and `__changed__`
+is excluded. Each snapshot uses a heap-limited worker, a 300 ms deadline and
+a limit of 500 assigns. Values never appear in this report.
+
+The passive `live_views` listing now returns PID, module and transport PID.
+It no longer reads every socket for `assigns_keys` or reports the scan time
+as `connected_at`. Use `live_view_assigns` with data access when you need
+the actual redacted values for one channel.
 
 ### Investigating supervisor restarts
 
