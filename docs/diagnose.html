@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -314,7 +314,7 @@ cortex_ex_diagnostic_active{type="pool_saturation"} == 1
 cortex_ex_diagnostic_active{type="rabbitmq_no_consumers"} == 1
 cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Monitore também <code>up</code>. Uma amostra expirada, ausente ou com o recorder parado retorna apenas <code>cortex_ex_recorder_sample_fresh 0</code>. Verifique a cobertura de cada integração. O valor zero de um diagnóstico indica que o recorder não o relatou naquela coleta. Pode faltar histórico para detectar uma tendência.</p>
-<p>O limite padrão é de 61 séries por alvo, com 33 valores fixos de <code>type</code>. Até oito nomes de operação configurados podem acrescentar 40 séries, totalizando 101. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
+<p>O limite padrão é de 62 séries por alvo, com 34 valores fixos de <code>type</code>. Até oito nomes de operação configurados podem acrescentar 40 séries, totalizando 102. Se uma fila ficar sem consumidores, use <code>rabbitmq_diagnose</code> para identificar a fila e <code>broadway_diagnose</code> para investigar os consumidores. Evite somar medições do mesmo broker feitas por vários nós.</p>
 <p>O Prometheus guarda a evolução dos agregados. Para investigar um incidente depois de um reinício, ainda pode ser necessário preservar snapshots selecionados, erros, pilhas e contexto de requisições com retenção e acesso próprios.</p>
 <h3 id="alertas-prometheus">Como configurar os alertas</h3>
 <p>Use o job dedicado <code>cortex_ex</code>. Copie apenas <a href="../priv/prometheus/alerts.yml">alerts.yml</a> para o servidor e adicione o caminho à lista <code>rule_files</code> em <code>prometheus.yml</code>. Confira a configuração com <code>promtool check config</code> antes de recarregar. Consulte o <a href="../README.md#prometheus-alerts-and-grafana-dashboard">guia de instalação</a> para personalizar o job e testar as regras.</p>
@@ -322,6 +322,16 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <p>Por exemplo, se o alerta <code>CortexExLongMailbox</code> persistir por dois minutos, consulte <code>snapshot</code> no nó indicado e investigue o PID com <code>process_info</code>. A anotação <code>mcp_tools</code> sugere ferramentas para cada alerta. Nenhuma delas é executada automaticamente.</p>
 <h3 id="grafana">Como investigar no Grafana</h3>
 <p>Importe <a href="../priv/grafana/cortex_ex.json">cortex_ex.json</a> e selecione a fonte Prometheus. Escolha o job e uma instância. Verifique primeiro a coleta, a idade da amostra e a cobertura. A linha do tempo mostra os sinais observados no intervalo, inclusive picos breves que não chegaram a disparar alertas. Compare a janela do incidente com as curvas de memória, latência, pools e mensageria.</p>
+</section>
+
+<section id="reinicios">
+<h2>Qual filho caiu primeiro?</h2>
+<p>Copie o PID do supervisor indicado por <code>diagnose</code>. Com acesso <code>read</code>, consulte <code>first_observed_child</code> e quantos reinícios ainda cabem no período do supervisor em <code>live.remaining</code>. Se o supervisor já encerrou, o histórico pode continuar disponível com <code>live</code> nulo. Uma queda pode ocorrer sem que um novo filho tenha iniciado.</p>
+<pre><code>{"name":"supervisor_restarts","arguments":{"supervisor_pid":"#PID&lt;0.120.0&gt;","window_seconds":300}}
+{"name":"recent_errors","arguments":{"supervisor_pid":"#PID&lt;0.120.0&gt;","child_pid":"#PID&lt;0.121.0&gt;"}}</code></pre>
+<p>Com <code>read_data</code>, confira a causa e até 12 quadros da pilha fornecidos pelo OTP. Os grupos de logs do mesmo filho nos dois segundos anteriores à queda são indícios. A proximidade no tempo não prova a causa. A ferramenta omite mensagens e argumentos e lista caminhos configurados sem ler os arquivos.</p>
+<p>Os dois filtros de PID são opcionais. A janela aceita de 1 a 3.600 segundos e o limite de 1 a 50 resultados. Por padrão, são 300 segundos e 20 resultados. Cada nó retém até 500 relatos em memória. Verifique <code>buffer_full</code> e <code>dropped</code> antes de concluir que observou o início da falha.</p>
+<p>O Flight Recorder sinaliza duas quedas de filhos permanentes ou transitórios do mesmo supervisor em 60 segundos ou um encerramento por excesso de reinícios. A persistência opcional de incidentes guarda apenas as contagens desse diagnóstico.</p>
 </section>
 
 <section id="operacoes">
@@ -415,7 +425,7 @@ cortex_ex_diagnostic_active{type="memory_growth"} == 1</code></pre>
 <dt><code>large_process</code></dt>
 <dd>O processo usa pelo menos 100 MiB e tem menos de 100 mensagens na fila. Compare a memória ao longo do tempo antes de concluir que há vazamento.</dd>
 <dt><code>supervisor_restarts</code></dt>
-<dd>Os filhos do supervisor estão caindo. A ferramenta percorre as árvores de supervisão das aplicações (até 1.000 supervisores em 300 ms, pulando os que têm mais de 10.000 filhos) e conta os reinícios dentro do período de cada um. Com o padrão do Elixir (3 reinícios em 5 s), o alerta começa em 2 reinícios e o nível crítico em 3: mais um reinício nesse período faz o supervisor desistir. Procure a causa com <code>get_errors</code> e <code>get_logs</code>.</dd>
+<dd>Os filhos do supervisor estão caindo. A ferramenta percorre as árvores de supervisão das aplicações (até 1.000 supervisores em 300 ms, pulando os que têm mais de 10.000 filhos) e conta os reinícios dentro do período de cada um. Com o padrão do Elixir (3 reinícios em 5 s), o alerta começa em 2 reinícios e o nível crítico em 3: mais um reinício nesse período faz o supervisor desistir. <a href="#reinicios">Investigue o primeiro filho que caiu</a>.</dd>
 <dt><code>large_ets_table</code></dt>
 <dd>Nome da tabela, dono, número de linhas e memória, e <code>size_delta</code> entre as coletas no modo padrão. O conteúdo da tabela nunca é lido. Verifique se as entradas são apagadas em algum momento. Consulte o <a href="#ets">guia de análise ETS</a>.</dd>
 <dt><code>waited_on</code></dt>

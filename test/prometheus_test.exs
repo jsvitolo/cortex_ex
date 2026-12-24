@@ -146,7 +146,7 @@ defmodule CortexEx.PrometheusTest do
     Prometheus.publish(cache, %{sample(1) | metrics: all_metrics()}, 0, 1000)
     [{:sample, _, body}] = :ets.lookup(cache, :sample)
     names = series(body)
-    assert length(names) == 66
+    assert length(names) == 67
     metrics = MapSet.new(names, fn name -> hd(String.split(name, "{")) end)
 
     for query <- [rules | queries], [metric] <- Regex.scan(~r/cortex_ex_[a-z0-9_]+/, query) do
@@ -168,7 +168,7 @@ defmodule CortexEx.PrometheusTest do
     metrics = all_metrics()
     body = Prometheus.render(%{full | metrics: metrics})
     names = series(body)
-    assert length(names) == 61
+    assert length(names) == 62
     assert Enum.uniq(names) == names
     assert names == series(Prometheus.render(%{sample(1) | metrics: metrics, alerts: []}))
     refute body =~ ~r/secret|unknown/

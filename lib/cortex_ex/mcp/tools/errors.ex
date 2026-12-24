@@ -51,7 +51,8 @@ defmodule CortexEx.MCP.Tools.Errors do
           properties: %{
             module: %{
               type: "string",
-              description: "Filter to a specific module (e.g., 'MyApp.Accounts'). Default: all modules."
+              description:
+                "Filter to a specific module (e.g., 'MyApp.Accounts'). Default: all modules."
             }
           }
         },
@@ -60,7 +61,7 @@ defmodule CortexEx.MCP.Tools.Errors do
       %{
         name: "clear_errors",
         access: :write,
-        description: "Clears all captured errors from the buffer.",
+        description: "Clears captured errors and supervisor reports from memory.",
         inputSchema: %{type: "object", properties: %{}},
         callback: &clear_errors/1
       }
@@ -141,6 +142,7 @@ defmodule CortexEx.MCP.Tools.Errors do
 
   def clear_errors(_args) do
     CortexEx.ErrorTracker.clear_errors()
+    CortexEx.RestartTracker.clear()
     {:ok, "Errors cleared"}
   rescue
     e -> {:error, "clear_errors failed: #{Exception.message(e)}"}

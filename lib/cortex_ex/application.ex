@@ -17,6 +17,7 @@ defmodule CortexEx.Application do
     children =
       [
         CortexEx.LoggerBackend,
+        CortexEx.RestartTracker,
         CortexEx.ErrorTracker,
         CortexEx.RequestTracker,
         CortexEx.TelemetryTracker,

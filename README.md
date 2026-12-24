@@ -40,10 +40,12 @@ end
 
 | Tool | Description |
 |------|-------------|
+| `supervisor_restarts` | Compare live restart budgets with recent OTP child failures |
+| `recent_errors` | Inspect failure types, stack frames and nearby log groups |
 | `get_errors` | Recent captured exceptions with stacktraces |
 | `get_error_detail` | Full detail of a specific error by ID |
 | `get_error_frequency` | Error frequency grouped by type + module + function |
-| `clear_errors` | Clear captured errors buffer |
+| `clear_errors` | Clear captured errors and supervisor reports |
 | `get_logs` | Recent log entries with level/metadata filtering |
 | `clear_logs` | Clear log buffer |
 | `recent_requests` | Recent HTTP request/response pairs |
@@ -129,8 +131,8 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
-| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex`, `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read_data` | Tools that return application data, which may include customer data or secrets: `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
 | `:admin` | `break_glass` | identified admins only |
@@ -428,6 +430,41 @@ or fully occupied local queues on supported default Oban instances. The
 correlation is temporal. It does not establish causation. Check
 `unavailable_sources` for failed or timed-out collectors. Empty `conclusions`
 means no overlap was reported. See [the Portuguese guide](docs/diagnose.html).
+
+### Investigating supervisor restarts
+
+Start with the supervisor PID from `diagnose`. Use the child PID from the
+first report to narrow the second query.
+
+```json
+{"name":"supervisor_restarts","arguments":{"supervisor_pid":"#PID<0.120.0>"}}
+{"name":"recent_errors","arguments":{"supervisor_pid":"#PID<0.120.0>","child_pid":"#PID<0.121.0>"}}
+```
+
+Both filters are optional and match exact local PIDs, including dead processes.
+Reports are newest first. Set `window_seconds` (1–3600, default 300) and
+`limit` (1–50, default 20). The live budget uses the supervisor's own period.
+A termination report alone cannot establish that a replacement started.
+Check `coverage` for skipped supervisors and `live` for a current reading.
+
+A primary Logger filter observes structured OTP supervisor reports without
+changing their delivery. The node holds up to 500 reports for one hour.
+`buffer_full` indicates possible eviction and `dropped` counts reports
+discarded under load since tracker startup. Logger configuration can limit
+coverage. Clearing errors or restarting the tracker removes this history.
+
+With `read_data`, `recent_errors` shows the reported reason type and up to
+12 stack frames, omitting messages, arguments and state. Groups of warnings
+and errors from the same child in the preceding two seconds provide context
+only. Without a supervisor filter, recent log groups also appear separately.
+`log_files` lists up to 20 configured Logger standard handler paths without
+reading files.
+
+Flight Recorder samples count permanent and transient child terminations over
+60 seconds. Two for one supervisor or an intensity shutdown activate
+`cortex_ex_diagnostic_active{type="supervisor_restarts"}`. This signal uses
+one fixed series. The optional incident archive stores only aggregate restart
+counts, without PIDs, stacks or log paths.
 
 ### Inspecting ETS tables
 
@@ -1227,9 +1264,9 @@ collection intervals (capped at 180 seconds), the only sample returned is
 `cortex_ex_recorder_sample_fresh 0`. Monitor this gauge alongside Prometheus
 `up`. A manual capture alone does not enable exporting.
 
-The default budget is 61 series per target, including 33 fixed
+The default budget is 62 series per target, including 34 fixed
 `type` values for `cortex_ex_diagnostic_active`. Optional static `operation`
-aliases add at most 40 series for a total of 101 per target.
+aliases add at most 40 series for a total of 102 per target.
 PIDs, queues, tables, routes, pipelines, pool names and error text never
 become labels. Prometheus adds its own target labels. Changing those labels
 creates new series. A value of 1 means the recorder reported the condition

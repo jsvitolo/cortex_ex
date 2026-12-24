@@ -64,6 +64,15 @@ defmodule CortexEx.LoggerBackend do
     {:reply, events, state}
   end
 
+  def handle_call(:restart_logs, _from, state) do
+    groups =
+      for e <- state.logs,
+          e.level in [:warning, :error, :critical, :alert, :emergency],
+          do: Map.take(e, [:pid, :level, :module, :function, :timestamp])
+
+    {:reply, groups, state}
+  end
+
   def handle_call({:get_logs, opts}, _from, state) do
     result =
       state.logs
