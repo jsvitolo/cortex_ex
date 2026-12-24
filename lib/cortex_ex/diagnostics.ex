@@ -92,10 +92,12 @@ defmodule CortexEx.Diagnostics do
     postgres = Postgrex.local()
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
+    ranch = CortexEx.Diagnostics.Ranch.snapshot()
     http = CortexEx.Diagnostics.HTTPServer.snapshot()
 
     extra =
-      CortexEx.Diagnostics.HTTPServer.findings(http) ++
+      CortexEx.Diagnostics.Ranch.findings(ranch) ++
+        CortexEx.Diagnostics.HTTPServer.findings(http) ++
         handler_findings ++
         VMConfig.findings(config) ++
         RabbitMQ.findings(broker) ++
@@ -106,6 +108,7 @@ defmodule CortexEx.Diagnostics do
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
+    |> Map.put(:ranch, ranch)
     |> Map.put(:bandit, http)
     |> Map.put(:telemetry_handlers, handlers)
     |> Map.put(:vm_config, config)

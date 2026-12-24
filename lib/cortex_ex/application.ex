@@ -25,6 +25,7 @@ defmodule CortexEx.Application do
         CortexEx.Diagnostics.RabbitMQ,
         CortexEx.BroadwayTracker
       ] ++
+        CortexEx.CowboyStream.children() ++
         CortexEx.Recorder.Archive.children() ++
         [
           CortexEx.Recorder,

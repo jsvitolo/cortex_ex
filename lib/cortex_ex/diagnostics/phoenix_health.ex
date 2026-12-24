@@ -33,7 +33,8 @@ defmodule CortexEx.Diagnostics.PhoenixHealth do
   end
 
   def routers do
-    modules = for {m, _} <- :code.all_loaded(), do: m
+    # Keep BEAM paths out of the heap-limited HTTP collector.
+    modules = :erlang.loaded()
 
     endpoints =
       for m <- modules,

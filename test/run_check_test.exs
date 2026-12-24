@@ -8,7 +8,7 @@ defmodule CortexEx.RunCheckTest do
   @reader {:member, %{write: false, read_data: false, intrusive: false}}
   @writer {:member, %{write: true, read_data: true, intrusive: false}}
   @active {:member, %{write: false, read_data: false, intrusive: true}}
-  @passive ~w(queues calls supervisors ets memory processes atoms ports logs distribution schedulers vm_config postgrex rabbitmq broadway bandit telemetry_handlers)
+  @passive ~w(queues calls supervisors ets memory processes atoms ports logs distribution schedulers vm_config postgrex rabbitmq broadway bandit cowboy ranch telemetry_handlers)
 
   setup do
     Cache.clear()

@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#bandit">Bandit e Phoenix</a><a href="#benchmark">Benchmark</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#cowboy">Cowboy e Ranch</a><a href="#bandit">Bandit e Phoenix</a><a href="#benchmark">Benchmark</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -292,6 +292,17 @@ end</pre>
 <pre><code>{"name":"cluster","arguments":{"action":"diagnose","nodes":["app@host1","app@host2"],"timeout_ms":2000}}</code></pre>
 <p>Se aparecer <code>denied</code>, confira a identidade, a permissão no destino e as listas dos dois nós. <code>not_connected</code> indica ausência de conexão visível. <code>incompatible</code> indica protocolos incompatíveis. Um nó sem o receptor pode retornar <code>timeout</code>. Diferenças de versão aparecem em <code>version_differences</code>.</p>
 </section>
+<section id="cowboy">
+<h2>Qual listener ficou sem capacidade?</h2>
+<p>Com acesso <code>read</code>, use <code>ranch</code> para consultar os listeners locais do Ranch 2.x ou <code>cowboy</code> para filtrar os servidores Cowboy 2.x. O <code>diagnose</code> inclui ambos em <code>ranch</code>.</p>
+<pre><code>{"name":"ranch","arguments":{}}
+{"name":"cowboy","arguments":{}}
+{"name":"run_check","arguments":{"check":"cowboy"}}</code></pre>
+<p>Localize a porta e compare <code>peak_supervisor_connections</code> com <code>max_connections_per_supervisor</code>. O limite é por supervisor. Mesmo com capacidade total livre, um grupo pode estar cheio. O alerta <code>http_capacity</code> fica crítico quando todos os supervisores atingem o limite. Confira também o estado do listener e a quantidade de acceptors.</p>
+<p>Para medir requisições em andamento, <a href="../README.md#cowboy-and-ranch-diagnostics">instale o handler opcional</a> no início da cadeia de streams. Em HTTP/2 uma conexão pode ter várias requisições. A estimativa de conexões ociosas inclui todas as conexões sem streams observados, inclusive durante o handshake. Sem instrumentação, <code>streams.status</code> indica indisponibilidade.</p>
+<p>Confira <code>status</code> e <code>versions</code> antes de interpretar resultados vazios. A coleta tem orçamento de 250 ms e cobre até 16 listeners e 256 supervisores por listener.</p>
+</section>
+
 <section id="bandit">
 <h2>Por que clientes não conseguem se conectar apesar das respostas rápidas?</h2>
 <p>Comece com <code>bandit</code> em modo de leitura. A ocupação é uma fotografia atual. A janela consulta as requisições concluídas que o RequestTracker ainda mantém, por padrão nos últimos 60 segundos.</p>

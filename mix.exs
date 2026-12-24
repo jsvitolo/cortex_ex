@@ -13,7 +13,8 @@ defmodule CortexEx.MixProject do
       start_permanent: false,
       deps: deps(),
       name: "CortexEx",
-      description: "Runtime intelligence for Cortex — Elixir MCP tools for code analysis, debugging, and observability",
+      description:
+        "Runtime intelligence for Cortex — Elixir MCP tools for code analysis, debugging, and observability",
       package: package(),
       docs: docs(),
       source_url: @source_url
@@ -33,6 +34,8 @@ defmodule CortexEx.MixProject do
   defp deps do
     [
       {:plug, "~> 1.14"},
+      {:cowboy, "~> 2.14", only: :test},
+      {:ranch, "~> 2.1", only: :test},
       {:bandit, "~> 1.0", only: :test},
       {:broadway, "~> 1.3", only: :test},
       {:jason, "~> 1.4"},
