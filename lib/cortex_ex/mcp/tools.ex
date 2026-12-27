@@ -12,6 +12,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Routes,
     CortexEx.MCP.Tools.Bandit,
     CortexEx.MCP.Tools.Ranch,
+    CortexEx.MCP.Tools.Mnesia,
     CortexEx.MCP.Tools.Contexts,
     CortexEx.MCP.Tools.Eval,
     CortexEx.MCP.Tools.Docs,

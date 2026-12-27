@@ -29,41 +29,7 @@ defmodule CortexEx.Diagnostics.HTTPServer do
     Map.merge(%{versions: versions, listeners: []}, result)
   end
 
-  # Supervisor state can contain startup arguments. Only copy it inside a
-  # short-lived process and only return aggregate counts.
-  def bounded(fun) do
-    parent = self()
-    tag = make_ref()
-
-    {pid, ref} =
-      :erlang.spawn_opt(
-        fn ->
-          result =
-            try do
-              fun.()
-            catch
-              _, _ -> %{status: :unsupported}
-            end
-
-          send(parent, {tag, result})
-        end,
-        [:monitor, {:max_heap_size, %{size: 750_000, kill: true, error_logger: false}}]
-      )
-
-    receive do
-      {^tag, result} ->
-        Process.demonitor(ref, [:flush])
-        result
-
-      {:DOWN, ^ref, _, _, _} ->
-        %{status: :interrupted}
-    after
-      250 ->
-        Process.exit(pid, :kill)
-        Process.demonitor(ref, [:flush])
-        %{status: :timeout}
-    end
-  end
+  defdelegate bounded(fun), to: CortexEx.Diagnostics.Bounded, as: :run
 
   defp discover do
     pids = Process.list()
