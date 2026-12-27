@@ -37,7 +37,7 @@ footer{font-size:.85em;margin-top:2em;overflow-wrap:anywhere}
 <small>cortex_ex &nbsp; / &nbsp; Referência MCP</small>
 <h1>diagnose</h1>
 <p>Use <code>diagnose</code> quando a aplicação ficar lenta ou o consumo de memória subir. A ferramenta verifica o nó local da BEAM, ordena os problemas por prioridade e sugere o próximo passo para cada um.</p>
-<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#cowboy">Cowboy e Ranch</a><a href="#bandit">Bandit e Phoenix</a><a href="#benchmark">Benchmark</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
+<nav aria-label="Nesta página"><a href="#passos">Passo a passo</a><a href="#uso">Como chamar</a><a href="#run-check">Verificação individual</a><a href="#exemplo">Exemplo</a><a href="#correlacao">Correlação</a><a href="#break-glass">Emergência</a><a href="#profile">Perfil por função</a><a href="#postgresql">PostgreSQL</a><a href="#rabbitmq">RabbitMQ</a><a href="#broadway">Broadway</a><a href="#schedulers">Schedulers</a><a href="#sockets">Rede</a><a href="#crash-dump">Crash dump</a><a href="#cluster">Cluster</a><a href="#mnesia">Mnesia</a><a href="#cowboy">Cowboy e Ranch</a><a href="#bandit">Bandit e Phoenix</a><a href="#benchmark">Benchmark</a><a href="#origem">Origem</a><a href="#codigo">Código</a><a href="#pubsub">PubSub</a><a href="#ecto">Ecto</a><a href="#oban">Oban</a><a href="#liveview">LiveView</a><a href="#reinicios">Reinícios</a><a href="#operacoes">Percentis</a><a href="#telemetry">Telemetry</a><a href="#prometheus">Prometheus</a><a href="#incidentes">Incidentes</a><a href="#vm-config">Contêineres</a><a href="#memoria">Memória</a><a href="#ets">ETS</a><a href="#limiares">Limiares</a><a href="#relatorio">Relatório</a><a href="#erros">Erros</a><a href="#remetentes">Remetentes</a></nav>
 </header>
 <main>
 <section id="passos">
@@ -292,6 +292,16 @@ end</pre>
 <pre><code>{"name":"cluster","arguments":{"action":"diagnose","nodes":["app@host1","app@host2"],"timeout_ms":2000}}</code></pre>
 <p>Se aparecer <code>denied</code>, confira a identidade, a permissão no destino e as listas dos dois nós. <code>not_connected</code> indica ausência de conexão visível. <code>incompatible</code> indica protocolos incompatíveis. Um nó sem o receptor pode retornar <code>timeout</code>. Diferenças de versão aparecem em <code>version_differences</code>.</p>
 </section>
+<section id="mnesia">
+<h2>Quais transações estão esperando por locks?</h2>
+<p>Use <code>mnesia</code> com acesso <code>read</code>. A consulta usa o gerenciador de locks local e retorna <code>unavailable</code> se o Mnesia estiver parado. O <code>diagnose</code> inclui o mesmo diagnóstico.</p>
+<pre><code>{"name":"mnesia","arguments":{}}
+{"name":"run_check","arguments":{"check":"mnesia"}}</code></pre>
+<p>Em <code>locks.blockers</code>, procure o PID com mais esperas e confira <code>waiter_pids</code>. O bloqueador informado pelo Mnesia também pode estar esperando. A resposta omite nomes de tabelas, chaves e valores. Compare duas amostras de <code>transactions</code> para acompanhar commits, falhas e reinícios. Os contadores são cumulativos.</p>
+<p>O alerta <code>mnesia_lock_wait</code> indica esperas na fila. O alerta <code>mnesia_availability</code> aponta nós ou cópias indisponíveis e fica crítico quando há tabelas sem leitura. A consulta cobre até 256 tabelas, exceto o schema.</p>
+<p>Verifique <code>locks.complete</code> e <code>tables.checked</code>. A coleta tem orçamento de 250 ms e mostra até dez bloqueadores e cinco PIDs em espera por bloqueador. Se a fila ultrapassar 1.000 entradas ou 100.000 palavras de memória ETS, a consulta preserva a contagem e omite os PIDs.</p>
+</section>
+
 <section id="cowboy">
 <h2>Qual listener ficou sem capacidade?</h2>
 <p>Com acesso <code>read</code>, use <code>ranch</code> para consultar os listeners locais do Ranch 2.x ou <code>cowboy</code> para filtrar os servidores Cowboy 2.x. O <code>diagnose</code> inclui ambos em <code>ranch</code>.</p>

@@ -11,6 +11,7 @@ defmodule CortexEx.Diagnostics.Checks do
     Ets,
     HTTPServer,
     Memory,
+    Mnesia,
     Postgrex,
     RabbitMQ,
     Ranch,
@@ -20,7 +21,7 @@ defmodule CortexEx.Diagnostics.Checks do
   }
 
   @sampled ~w(queues calls processes memory ets vm_config)
-  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit cowboy ranch telemetry_handlers)
+  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit cowboy ranch mnesia telemetry_handlers)
 
   def names, do: @sampled ++ @single
 
@@ -149,6 +150,11 @@ defmodule CortexEx.Diagnostics.Checks do
   defp collect(name, _) when name in ["cowboy", "ranch"] do
     data = Ranch.snapshot(if(name == "cowboy", do: :cowboy, else: :ranch))
     {data, Ranch.findings(data)}
+  end
+
+  defp collect("mnesia", _) do
+    data = Mnesia.snapshot()
+    {data, Mnesia.findings(data)}
   end
 
   defp collect("bandit", _) do

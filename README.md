@@ -75,6 +75,7 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
+| `mnesia` | Lock waits and blocker PIDs, transaction counters, replica and node availability |
 | `cowboy`, `ranch` | Local listener capacity, acceptors and optional HTTP stream counts |
 | `benchmark` | Compare approved functions under Mix in the test environment |
 | `module_code` | Locate compiled Elixir functions and inspect macro expansion metadata |
@@ -140,7 +141,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `cowboy`, `ranch`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `cowboy`, `ranch`, `mnesia`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `module_code`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -334,7 +335,7 @@ before limiting and ranked `findings`.
 | `memory`, `ets`, `vm_config` | VM memory and GC pressure, ETS metadata or VM and container limits. |
 | `atoms`, `ports`, `schedulers`, `supervisors` | Resource limits, normal run queue or supervisor restarts. |
 | `logs`, `distribution` | Counts by level for retained warnings and errors over 60 seconds or local link state for up to eight configured peers. These checks return observations without log text or remote requests. |
-| `postgrex`, `rabbitmq`, `broadway`, `bandit`, `cowboy`, `ranch`, `telemetry_handlers` | One integration using its existing coverage and limits. RabbitMQ uses the latest background reading. |
+| `postgrex`, `rabbitmq`, `broadway`, `bandit`, `cowboy`, `ranch`, `mnesia`, `telemetry_handlers` | One integration using its existing coverage and limits. RabbitMQ uses the latest background reading. |
 
 The first two rows use two samples 250 ms apart unless `quick: true`.
 The other passive checks take one reading. For cross-source correlations,
@@ -909,6 +910,37 @@ inferring a partition.
 
 Run the three-node loopback test with
 `CORTEX_TEST_CLUSTER=1 mix test test/cluster_integration_test.exs`.
+
+### Mnesia diagnostics
+
+Use `mnesia` with `read` access on a node already running Mnesia. The tool
+never starts the database. It also runs through `run_check` and contributes
+a snapshot and findings to `diagnose`.
+
+```json
+{"name":"mnesia","arguments":{}}
+{"name":"run_check","arguments":{"check":"mnesia"}}
+```
+
+- `locks.queued` counts waits at the local lock manager. Each blocker
+  is the transaction owner Mnesia reports as the dependency. It may
+  itself be waiting. The report shows up to 10 blockers by wait count
+  and five waiter PIDs per blocker. It omits table names, keys and values.
+- `transactions.commits`, `failures` and `restarts` are cumulative counters.
+  Compare successive samples within the same Mnesia run. A restart alone
+  does not establish lock contention.
+- `nodes.unavailable` counts configured database nodes outside the local
+  running set. The collector compares configured RAM, disk and disk-only
+  copies with active replicas on up to 256 tables, excluding the schema.
+  For local-content tables, only the local copy is expected to be active.
+- A queued wait raises `mnesia_lock_wait`. Missing nodes or copies raise
+  `mnesia_availability`, which becomes critical for unreadable tables.
+
+The collector has a 250 ms budget. The OTP queue API returns all waits,
+so the collector skips blocker lookup if the queue exceeds 1,000 entries
+or 100,000 ETS words at the initial check. Check `locks.complete` and
+`tables.checked` before interpreting a partial result. Counts and queue
+details are sampled separately and can change during the scan.
 
 ### Cowboy and Ranch diagnostics
 
