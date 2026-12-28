@@ -4,6 +4,7 @@ defmodule CortexEx.UmbrellaTest do
 
   alias CortexEx.MCP.ProjectModules
   alias CortexEx.MCP.Tools.{Contexts, Routes}
+  alias CortexEx.MCP.Tools.Ecto, as: EctoTools
 
   @apps %{
     cxu_api: """
@@ -24,6 +25,14 @@ defmodule CortexEx.UmbrellaTest do
     defmodule CxuApi.Accounts.Query do
       def all, do: []
     end
+
+    defmodule CxuApi.Filter do
+      use Ecto.Schema
+      @primary_key false
+      embedded_schema do
+        field :from, :date
+      end
+    end
     """,
     cxu_admin: """
     defmodule CxuAdmin.Router do
@@ -42,6 +51,30 @@ defmodule CortexEx.UmbrellaTest do
       def charge(_), do: :ok
     end
 
+    defmodule CxuCore.Comment do
+      use Ecto.Schema
+      schema "comments" do
+        belongs_to :post, CxuCore.Post
+      end
+    end
+
+    defmodule CxuCore.Post do
+      use Ecto.Schema
+      schema "posts" do
+        field :title, :string
+        belongs_to :author, CxuCore.Author
+        has_many :comments, CxuCore.Comment
+      end
+    end
+
+    defmodule CxuCore.Author do
+      use Ecto.Schema
+      schema "authors" do
+        has_many :posts, CxuCore.Post
+        has_many :comments, through: [:posts, :comments]
+      end
+    end
+
     defmodule CxuCore.Deep.Worker do
       def run, do: :ok
     end
@@ -50,6 +83,12 @@ defmodule CortexEx.UmbrellaTest do
     defmodule CxuExternal.Router do
       use Phoenix.Router, helpers: false
       get "/external", CxuApi.HealthController, :show
+    end
+
+    defmodule CxuExternal.Record do
+      use Ecto.Schema
+      schema "external" do
+      end
     end
 
     defmodule CxuExternal.Things do
@@ -181,6 +220,7 @@ defmodule CortexEx.UmbrellaTest do
     in_project(root, fn ->
       call(&Routes.get_routes/1)
       call(&Contexts.get_contexts/1)
+      call(&EctoTools.ecto_schemas/1)
     end)
 
     started = for {app, _, _} <- Application.started_applications(), do: app
@@ -188,10 +228,49 @@ defmodule CortexEx.UmbrellaTest do
     refute :code.is_loaded(CxuCore.Deep.Worker)
   end
 
+  test "umbrella root lists the schemas of every local app", %{root: root} do
+    in_project(root, fn ->
+      schemas = call(&EctoTools.ecto_schemas/1)
+
+      assert Enum.map(schemas, & &1["module"]) |> Enum.sort() ==
+               ~w(CxuApi.Filter CxuCore.Author CxuCore.Comment CxuCore.Post)
+
+      by_name = Map.new(schemas, &{&1["module"], &1})
+
+      assert by_name["CxuApi.Filter"] == %{
+               "module" => "CxuApi.Filter",
+               "source" => nil,
+               "primary_key" => [],
+               "fields" => [%{"name" => "from", "type" => ":date"}],
+               "associations" => []
+             }
+
+      assert %{"source" => "posts", "primary_key" => ["id"], "associations" => associations} =
+               by_name["CxuCore.Post"]
+
+      assert %{"name" => "author", "type" => "belongs_to", "related" => "CxuCore.Author"} in associations
+
+      assert %{"name" => "comments", "type" => "has_many", "related" => "CxuCore.Comment"} in associations
+    end)
+  end
+
+  test "through associations report the module they reach", %{root: root} do
+    in_project(Path.join(root, "apps/cxu_core"), fn ->
+      schemas = call(&EctoTools.ecto_schemas/1)
+      assert length(schemas) == 3
+      author = Enum.find(schemas, &(&1["module"] == "CxuCore.Author"))
+
+      assert %{"name" => "comments", "type" => "has_many", "related" => "CxuCore.Comment"} in author[
+               "associations"
+             ]
+    end)
+  end
+
   test "a child app still reports only itself", %{root: root} do
     in_project(Path.join(root, "apps/cxu_api"), fn ->
       assert ProjectModules.apps() == [:cxu_api]
       assert [%{"path" => "/health"}] = call(&Routes.get_routes/1)
+      assert [%{"module" => "CxuApi.Filter"}] = call(&EctoTools.ecto_schemas/1)
       names = Enum.map(call(&Contexts.get_contexts/1), & &1["module"])
       assert "CxuApi.Accounts" in names
       assert Enum.all?(names, &String.starts_with?(&1, "CxuApi."))
@@ -201,6 +280,12 @@ defmodule CortexEx.UmbrellaTest do
   test "an app without a router keeps the previous error", %{root: root} do
     in_project(Path.join(root, "apps/cxu_core"), fn ->
       assert Routes.get_routes(%{}) == {:error, "No Phoenix routes found"}
+    end)
+  end
+
+  test "an app without schemas keeps the previous error", %{root: root} do
+    in_project(Path.join(root, "apps/cxu_admin"), fn ->
+      assert EctoTools.ecto_schemas(%{}) == {:error, "No Ecto schemas found"}
     end)
   end
 

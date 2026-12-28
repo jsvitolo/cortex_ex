@@ -1,6 +1,8 @@
 defmodule CortexEx.MCP.Tools.Ecto do
   @moduledoc false
 
+  alias CortexEx.MCP.ProjectModules
+
   def tools do
     if ecto_available?() do
       [
@@ -31,6 +33,7 @@ defmodule CortexEx.MCP.Tools.Ecto do
           Lists all Ecto schema modules with their fields, types, and associations.
           Returns detailed schema information including field types, primary keys,
           associations (has_many, belongs_to, has_one), and source table name.
+          From an umbrella root, covers every local app, started or not.
           """,
           inputSchema: %{type: "object", properties: %{}},
           callback: &ecto_schemas/1
@@ -43,9 +46,11 @@ defmodule CortexEx.MCP.Tools.Ecto do
 
   def ecto_schemas(_args) do
     schemas =
-      project_modules()
-      |> Enum.filter(&ecto_schema?/1)
-      |> Enum.map(&schema_info/1)
+      for app <- ProjectModules.apps(),
+          module <- ProjectModules.modules(app),
+          ProjectModules.exports?(module, :__schema__, 1),
+          Code.ensure_loaded?(module),
+          do: schema_info(module)
 
     case schemas do
       [] -> {:error, "No Ecto schemas found"}
@@ -53,10 +58,6 @@ defmodule CortexEx.MCP.Tools.Ecto do
     end
   rescue
     e -> {:error, "ecto_schemas failed: #{Exception.message(e)}"}
-  end
-
-  defp ecto_schema?(module) do
-    Code.ensure_loaded?(module) and function_exported?(module, :__schema__, 1)
   end
 
   defp schema_info(module) do
@@ -74,7 +75,7 @@ defmodule CortexEx.MCP.Tools.Ecto do
         %{
           name: assoc,
           type: assoc_type(info),
-          related: inspect(info.related)
+          related: inspect(related(info))
         }
       end)
 
@@ -87,6 +88,13 @@ defmodule CortexEx.MCP.Tools.Ecto do
     }
   end
 
+  # Through associations have no :related. Follow the path to its last schema.
+  defp related(%{through: path, owner: owner}) do
+    Enum.reduce(path, owner, &related(&2.__schema__(:association, &1)))
+  end
+
+  defp related(%{related: module}), do: module
+
   defp assoc_type(%{cardinality: :one, relationship: :parent}), do: "belongs_to"
   defp assoc_type(%{cardinality: :one}), do: "has_one"
   defp assoc_type(%{cardinality: :many}), do: "has_many"
@@ -94,14 +102,5 @@ defmodule CortexEx.MCP.Tools.Ecto do
 
   defp ecto_available? do
     Code.ensure_loaded?(Ecto.Schema)
-  end
-
-  defp project_modules do
-    app = Mix.Project.config()[:app]
-    Application.load(app)
-    {:ok, modules} = :application.get_key(app, :modules)
-    modules
-  rescue
-    _ -> []
   end
 end
