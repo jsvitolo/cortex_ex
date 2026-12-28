@@ -3,7 +3,7 @@ defmodule CortexEx.Diagnostics do
 
   alias CortexEx.Diagnostics.{Allocators, Calls, Conclusions, Ets, Memory, Postgrex, Supervisors}
 
-  alias CortexEx.Diagnostics.{Broadway, Mnesia, RabbitMQ, VMConfig}
+  alias CortexEx.Diagnostics.{Broadway, EMQX, Mnesia, RabbitMQ, VMConfig}
 
   @max_processes 10_000
   @supervisor_budget_ms 300
@@ -92,12 +92,14 @@ defmodule CortexEx.Diagnostics do
     postgres = Postgrex.local()
 
     {handlers, handler_findings} = CortexEx.Diagnostics.TelemetryHandlers.diagnostics()
+    emqx = EMQX.snapshot()
     mnesia = Mnesia.snapshot()
     ranch = CortexEx.Diagnostics.Ranch.snapshot()
     http = CortexEx.Diagnostics.HTTPServer.snapshot()
 
     extra =
-      Mnesia.findings(mnesia) ++
+      EMQX.findings(emqx) ++
+        Mnesia.findings(mnesia) ++
         CortexEx.Diagnostics.Ranch.findings(ranch) ++
         CortexEx.Diagnostics.HTTPServer.findings(http) ++
         handler_findings ++
@@ -110,6 +112,7 @@ defmodule CortexEx.Diagnostics do
         Calls.findings(edges_now, edges_before, current)
 
     report(vm, current, before, limit, extra)
+    |> Map.put(:emqx, emqx)
     |> Map.put(:mnesia, mnesia)
     |> Map.put(:ranch, ranch)
     |> Map.put(:bandit, http)

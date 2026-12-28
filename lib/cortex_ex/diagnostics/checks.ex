@@ -8,6 +8,7 @@ defmodule CortexEx.Diagnostics.Checks do
     Calls,
     Cluster,
     Conclusions,
+    EMQX,
     Ets,
     HTTPServer,
     Memory,
@@ -21,7 +22,7 @@ defmodule CortexEx.Diagnostics.Checks do
   }
 
   @sampled ~w(queues calls processes memory ets vm_config)
-  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit cowboy ranch mnesia telemetry_handlers)
+  @single ~w(supervisors schedulers atoms ports logs distribution postgrex rabbitmq broadway bandit cowboy ranch mnesia emqx telemetry_handlers)
 
   def names, do: @sampled ++ @single
 
@@ -130,6 +131,11 @@ defmodule CortexEx.Diagnostics.Checks do
     peers = CortexEx.Cluster.names() -- [Atom.to_string(node())]
     links = Cluster.links(Enum.take(peers, 8))
     {%{alive: Node.alive?(), links: links, omitted_nodes: length(peers) - map_size(links)}, []}
+  end
+
+  defp collect("emqx", _) do
+    data = EMQX.snapshot()
+    {data, EMQX.findings(data)}
   end
 
   defp collect("rabbitmq", _) do

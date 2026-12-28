@@ -23,6 +23,7 @@ defmodule CortexEx.Application do
         CortexEx.TelemetryTracker,
         CortexEx.Diagnostics.Cache,
         CortexEx.Diagnostics.RabbitMQ,
+        CortexEx.Diagnostics.EMQX,
         CortexEx.BroadwayTracker
       ] ++
         CortexEx.CowboyStream.children() ++

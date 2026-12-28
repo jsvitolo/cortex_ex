@@ -8,6 +8,7 @@ defmodule CortexEx.MCP.Tools do
     CortexEx.MCP.Tools.Ecto,
     CortexEx.MCP.Tools.Postgrex,
     CortexEx.MCP.Tools.RabbitMQ,
+    CortexEx.MCP.Tools.EMQX,
     CortexEx.MCP.Tools.Broadway,
     CortexEx.MCP.Tools.Routes,
     CortexEx.MCP.Tools.Bandit,

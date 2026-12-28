@@ -75,6 +75,7 @@ end
 | `live_views` | Active Phoenix LiveView processes |
 | `liveview_diagnose` | Memory by view, callback latency and optional assign size comparisons |
 | `live_view_assigns` | Assigns for a specific LiveView |
+| `emqx` | Aggregate MQTT queue drops, session takeovers and overload protection signals |
 | `mnesia` | Lock waits and blocker PIDs, transaction counters, replica and node availability |
 | `cowboy`, `ranch` | Local listener capacity, acceptors and optional HTTP stream counts |
 | `benchmark` | Compare approved functions under Mix in the test environment |
@@ -141,7 +142,7 @@ a permission level. The five access levels are listed below.
 
 | Level | Tools | Who |
 |---|---|---|
-| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `cowboy`, `ranch`, `mnesia`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
+| `:read` | Metadata and introspection: `socket_tuning`, `port_info`, `cluster`, `bandit`, `cowboy`, `ranch`, `mnesia`, `emqx`, `telemetry_handlers`, `vm_config`, `binary_leak`, `memory_breakdown`, `heap_growth`, `gc_pressure`, `native_memory`, `broadway`, `broadway_metrics`, `broadway_diagnose`, `rabbitmq_queues`, `rabbitmq_diagnose`, `postgrex` (local), `oban_diagnose` (local), `incident_history`, `history`, `snapshot`, `wait_for_problem`, `run_check` (passive checks), `diagnose` (including `deep: true`), `profile`, `hot_spots`, `stale_code`, `native_code`, `pubsub_diagnose`, `live_views`, `liveview_diagnose` (passive), `process_info`, `supervision_tree`, `supervisor_restarts`, `ets_tables`, `ets_table`, `routes`, `xref_*`, `get_error_frequency`, `get_recent_requests`, `slow_requests`, … | every member |
 | `:read_data` | Tools that return application data, which may include customer data or secrets: `postgrex` (server=true), `oban_diagnose` (server=true), `pubsub_topology`, `module_code`, `crash_dump`, `incident_snapshot`, `genserver_state`, `ets_lookup`, `ets_analysis`, `liveview_diagnose` (assign_sizes=true), `live_view_assigns`, `get_config`, `app_config`, `get_request_detail`, `replay_request`, `ecto_diagnose`, `slow_queries`, `telemetry_metrics`, `failed_jobs`, `get_logs`, `get_errors`, `recent_errors`, `get_error_detail`, `sync_errors_to_memory` | members with `can_read_data`, `can_write` or an active data grant |
 | `:write` | `record`, `project_eval`, `run_impacted_tests`, `run_stale_tests`, `retry_job`, `clear_errors`, `clear_logs` | members with `can_write` |
 | `:intrusive` | `profile_functions`, `trace_calls`, `message_queues`, `trace_port`, `scheduler_time`, `long_schedules`, `call_latency`, `bandit_watch`, `telemetry_handlers_watch`, `force_gc` | members with `can_intrusive` or an active intrusive grant |
@@ -335,7 +336,7 @@ before limiting and ranked `findings`.
 | `memory`, `ets`, `vm_config` | VM memory and GC pressure, ETS metadata or VM and container limits. |
 | `atoms`, `ports`, `schedulers`, `supervisors` | Resource limits, normal run queue or supervisor restarts. |
 | `logs`, `distribution` | Counts by level for retained warnings and errors over 60 seconds or local link state for up to eight configured peers. These checks return observations without log text or remote requests. |
-| `postgrex`, `rabbitmq`, `broadway`, `bandit`, `cowboy`, `ranch`, `mnesia`, `telemetry_handlers` | One integration using its existing coverage and limits. RabbitMQ uses the latest background reading. |
+| `postgrex`, `rabbitmq`, `broadway`, `bandit`, `cowboy`, `ranch`, `mnesia`, `emqx`, `telemetry_handlers` | One integration using its existing coverage and limits. RabbitMQ uses the latest background reading. |
 
 The first two rows use two samples 250 ms apart unless `quick: true`.
 The other passive checks take one reading. For cross-source correlations,
@@ -1366,6 +1367,53 @@ config :cortex_ex, :broadway_queues, %{MyApp.OrdersPipeline => "orders"}
   queue, pipeline metrics and HTTP p95. Adjacent windows may overlap.
   A missing observation appears as null. Restarting a pipeline resets its
   counters.
+
+### EMQX diagnostics
+
+Point the optional collector at a single EMQX management endpoint in
+`runtime.exs`. Omit the configuration to disable polling. Use HTTPS outside
+loopback. Set both credentials when [Prometheus access](https://docs.emqx.com/en/emqx/latest/guides/observability/prometheus.html)
+requires authentication, or omit both for an isolated unauthenticated broker.
+
+```elixir
+config :cortex_ex, :emqx,
+  url: System.fetch_env!("EMQX_MANAGEMENT_URL"),
+  api_key: System.fetch_env!("EMQX_API_KEY"),
+  api_secret: System.fetch_env!("EMQX_API_SECRET")
+```
+
+Every 10 seconds the collector checks `/status?format=json` and reads
+`/api/v5/prometheus/stats` as JSON. Only the metrics request carries credentials.
+The collector accepts EMQX 5.x and 6.x status responses with this schema.
+Integration tests use 5.8.8. Pin requests to one node to keep counters comparable.
+Only selected aggregate numbers and the release version are exposed. Client IDs,
+topics, message payloads and node names are omitted.
+
+```json
+{"name":"emqx","arguments":{}}
+{"name":"run_check","arguments":{"check":"emqx"}}
+```
+
+Both calls and `diagnose` read the cache with `read` access. Samples expire
+after 20 seconds. The first successful sample establishes a baseline. A
+broker change, failed poll or counter decrease invalidates the comparison.
+Check `changes` and `window_ms` for recent increases.
+
+- `queue_full` counts delivery drops from full session queues. The VM run
+  queue and process mailbox totals describe the broker VM. They cannot
+  tell you the depth of a particular MQTT session queue.
+- `session_takeovers` can reflect normal reconnection or competing clients.
+  Investigate unexpected increases alongside reconnect activity.
+- Overload findings use protection timeouts and new connection events when
+  exposed. Check `overload_available` before inferring the absence of overload.
+  No per-client data or alarm descriptions are requested.
+- `partial` indicates missing core metrics. An unreachable broker or rejected
+  credentials yield `unavailable`.
+
+To run the optional MQTT tests, set `EMQX_TEST_URL` and `EMQX_TEST_PORT`
+for an isolated local EMQX 5.8.8 with anonymous MQTT access. Set
+`EMQX_TEST_SMALL_QUEUE=1` only when the broker uses
+`EMQX_MQTT__MAX_MQUEUE_LEN=2`. Run `mix test test/emqx_test.exs`.
 
 ### RabbitMQ queue diagnostics
 
