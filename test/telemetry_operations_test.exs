@@ -1,6 +1,6 @@
 defmodule CortexEx.TelemetryOperationsTest do
   use ExUnit.Case
-  alias CortexEx.{TelemetryTracker, TelemetryOperations, Prometheus}
+  alias CortexEx.{RingBuffer, TelemetryTracker, TelemetryOperations, Prometheus}
   alias CortexEx.MCP.Tools
 
   setup do
@@ -66,11 +66,12 @@ defmodule CortexEx.TelemetryOperationsTest do
              report(%{"event" => "phoenix.router_dispatch.exception"})["operations"]
 
     :sys.replace_state(TelemetryTracker, fn state ->
-      %{
-        state
-        | events:
-            Enum.map(state.events, &%{&1 | timestamp: DateTime.add(&1.timestamp, -20, :second)})
-      }
+      aged =
+        for e <- RingBuffer.to_list(state.events),
+            do: %{e | timestamp: DateTime.add(e.timestamp, -20, :second)}
+
+      empty = RingBuffer.clear(state.events)
+      %{state | events: aged |> Enum.reverse() |> Enum.reduce(empty, &RingBuffer.push(&2, &1))}
     end)
 
     assert report(%{"window_seconds" => 10})["empty"]

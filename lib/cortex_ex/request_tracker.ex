@@ -2,6 +2,8 @@ defmodule CortexEx.RequestTracker do
   @moduledoc false
   use GenServer
 
+  alias CortexEx.RingBuffer
+
   @max_size 2000
   @sensitive_keys ~w(password token secret authorization api_key apikey secret_key private_key)
 
@@ -12,7 +14,12 @@ defmodule CortexEx.RequestTracker do
   end
 
   def track_request(conn, duration_ms, id \\ generate_id()) do
-    GenServer.cast(__MODULE__, {:track, conn, duration_ms, id})
+    # Project in the request process. A message would copy the whole conn,
+    # including assigns and private data, into the tracker.
+    GenServer.cast(__MODULE__, {:track, build_entry(conn, duration_ms, id)})
+  rescue
+    # Tracking must never fail the host request.
+    _ -> :ok
   end
 
   def get_recent_requests(limit \\ 50) do
@@ -35,39 +42,41 @@ defmodule CortexEx.RequestTracker do
 
   @impl true
   def init(_) do
-    {:ok, %{requests: [], max_size: @max_size}}
+    {:ok, %{requests: RingBuffer.new(__MODULE__, @max_size)}}
   end
 
   @impl true
-  def handle_cast({:track, conn, duration_ms, id}, state) do
-    entry = build_entry(conn, duration_ms, id)
-    requests = [entry | state.requests] |> Enum.take(state.max_size)
-    {:noreply, %{state | requests: requests}}
+  def handle_cast({:track, entry}, state) do
+    entry = Map.put(entry, :timestamp, DateTime.utc_now())
+    {:noreply, %{state | requests: RingBuffer.push(state.requests, entry)}}
   end
 
   @impl true
   def handle_call(:completed_ids, _from, state) do
-    {:reply, MapSet.new(state.requests, & &1.id), state}
+    {:reply, MapSet.new(RingBuffer.stream(state.requests), & &1.id), state, :hibernate}
   end
 
   def handle_call(:diagnostic_sample, _from, state) do
-    {:reply, Enum.map(state.requests, &Map.take(&1, [:timestamp, :duration_ms, :endpoint])),
-     state}
+    sample =
+      for r <- RingBuffer.stream(state.requests),
+          do: Map.take(r, [:timestamp, :duration_ms, :endpoint])
+
+    {:reply, sample, state, :hibernate}
   end
 
   def handle_call({:get_recent, limit}, _from, state) do
-    result = Enum.take(state.requests, limit)
-    {:reply, result, state}
+    result = RingBuffer.take(state.requests, limit)
+    {:reply, result, state, :hibernate}
   end
 
   def handle_call({:get_detail, id}, _from, state) do
-    result = Enum.find(state.requests, &(&1.id == id))
+    result = find(state, id)
     {:reply, result, state}
   end
 
   def handle_call({:replay, id}, _from, state) do
     result =
-      case Enum.find(state.requests, &(&1.id == id)) do
+      case find(state, id) do
         nil ->
           nil
 
@@ -85,22 +94,23 @@ defmodule CortexEx.RequestTracker do
   end
 
   def handle_call(:clear, _from, state) do
-    {:reply, :ok, %{state | requests: []}}
+    {:reply, :ok, %{state | requests: RingBuffer.clear(state.requests)}}
   end
 
   # -- Private helpers --
+
+  defp find(state, id), do: Enum.find(RingBuffer.stream(state.requests), &(&1.id == id))
 
   defp build_entry(conn, duration_ms, id) do
     %{
       id: id,
       method: conn.method,
-      path: conn.request_path,
+      path: RingBuffer.detach(conn.request_path),
       endpoint: endpoint(conn),
       params: sanitize_params(conn.params),
-      query_string: conn.query_string || "",
+      query_string: RingBuffer.detach(conn.query_string || ""),
       status: conn.status,
       duration_ms: duration_ms,
-      timestamp: DateTime.utc_now(),
       request_id: get_request_id(conn),
       remote_ip: format_remote_ip(conn.remote_ip)
     }
@@ -129,9 +139,9 @@ defmodule CortexEx.RequestTracker do
     Enum.into(params, %{}, fn
       {key, value} when is_binary(key) ->
         if sensitive_key?(key) do
-          {key, "[FILTERED]"}
+          {RingBuffer.detach(key), "[FILTERED]"}
         else
-          {key, sanitize_value(value)}
+          {RingBuffer.detach(key), sanitize_value(value)}
         end
 
       {key, value} ->
@@ -141,12 +151,15 @@ defmodule CortexEx.RequestTracker do
 
   defp sanitize_params(_), do: %{}
 
+  # Uploads and other structs are not enumerable.
+  defp sanitize_value(%_{} = value), do: inspect(value, limit: 50, printable_limit: 200)
   defp sanitize_value(value) when is_map(value), do: sanitize_params(value)
 
   defp sanitize_value(value) when is_list(value) do
     Enum.map(value, &sanitize_value/1)
   end
 
+  defp sanitize_value(value) when is_binary(value), do: RingBuffer.detach(value)
   defp sanitize_value(value), do: value
 
   defp sensitive_key?(key) do
@@ -156,7 +169,7 @@ defmodule CortexEx.RequestTracker do
 
   defp get_request_id(conn) do
     case Plug.Conn.get_resp_header(conn, "x-request-id") do
-      [id | _] -> id
+      [id | _] -> RingBuffer.detach(id)
       _ -> nil
     end
   end

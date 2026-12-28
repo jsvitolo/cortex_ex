@@ -2,6 +2,8 @@ defmodule CortexEx.LoggerBackend do
   @moduledoc false
   use GenServer
 
+  alias CortexEx.RingBuffer
+
   @max_size 5000
 
   # -- Public API --
@@ -45,7 +47,7 @@ defmodule CortexEx.LoggerBackend do
       filters: []
     })
 
-    {:ok, %{logs: [], max_size: @max_size, handler_id: handler_id}}
+    {:ok, %{logs: RingBuffer.new(__MODULE__, @max_size), handler_id: handler_id}}
   end
 
   @impl true
@@ -57,50 +59,51 @@ defmodule CortexEx.LoggerBackend do
   @impl true
   def handle_call(:diagnostic_sample, _from, state) do
     events =
-      for %{level: level, timestamp: at, pid: pid} <- state.logs,
+      for %{level: level, timestamp: at, pid: pid} <- RingBuffer.stream(state.logs),
           level in [:warning, :error, :critical, :alert, :emergency],
           do: %{timestamp: at, pid: pid, level: level}
 
-    {:reply, events, state}
+    {:reply, events, state, :hibernate}
   end
 
   def handle_call(:restart_logs, _from, state) do
     groups =
-      for e <- state.logs,
+      for e <- RingBuffer.stream(state.logs),
           e.level in [:warning, :error, :critical, :alert, :emergency],
           do: Map.take(e, [:pid, :level, :module, :function, :timestamp])
 
-    {:reply, groups, state}
+    {:reply, groups, state, :hibernate}
   end
 
   def handle_call({:get_logs, opts}, _from, state) do
     result =
       state.logs
+      |> RingBuffer.stream()
       |> apply_filters(opts)
       |> Enum.take(Keyword.get(opts, :tail, 50))
 
-    {:reply, result, state}
+    {:reply, result, state, :hibernate}
   end
 
   def handle_call(:get_log_modules, _from, state) do
     modules =
       state.logs
+      |> RingBuffer.stream()
       |> Enum.group_by(& &1.module)
       |> Enum.map(fn {module, entries} -> %{module: module, count: length(entries)} end)
       |> Enum.sort_by(& &1.count, :desc)
       |> Enum.take(20)
 
-    {:reply, modules, state}
+    {:reply, modules, state, :hibernate}
   end
 
   def handle_call(:clear_logs, _from, state) do
-    {:reply, :ok, %{state | logs: []}}
+    {:reply, :ok, %{state | logs: RingBuffer.clear(state.logs)}}
   end
 
   @impl true
   def handle_info({:log_entry, entry}, state) do
-    logs = [entry | state.logs] |> Enum.take(state.max_size)
-    {:noreply, %{state | logs: logs}}
+    {:noreply, %{state | logs: RingBuffer.push(state.logs, entry)}}
   end
 
   def handle_info(_msg, state), do: {:noreply, state}
@@ -122,7 +125,7 @@ defmodule CortexEx.LoggerBackend do
   def log(%{level: level, msg: msg, meta: meta}, _config) do
     entry = %{
       level: level,
-      message: format_message(msg),
+      message: msg |> format_message() |> RingBuffer.detach(),
       module: extract_module(meta),
       function: extract_function(meta),
       file: Map.get(meta, :file, "") |> to_string(),

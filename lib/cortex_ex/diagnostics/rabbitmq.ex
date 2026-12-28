@@ -32,7 +32,8 @@ defmodule CortexEx.Diagnostics.RabbitMQ do
     )
 
     Process.send_after(self(), :poll, @interval)
-    {:noreply, state}
+    # Drop the decoded response instead of keeping it on the heap until the next poll.
+    {:noreply, state, :hibernate}
   end
 
   # Never put an HTTP request on the recorder or diagnose critical path.
