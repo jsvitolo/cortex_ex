@@ -1,6 +1,8 @@
 defmodule CortexEx.MCP.Tools.Contexts do
   @moduledoc false
 
+  alias CortexEx.MCP.ProjectModules
+
   def tools do
     [
       %{
@@ -9,6 +11,7 @@ defmodule CortexEx.MCP.Tools.Contexts do
         description: """
         Lists Phoenix contexts (business logic modules) with their public functions and associated schemas.
         Contexts are detected by convention: modules in lib/app_name/ that are not controllers, views, channels, or schemas.
+        From an umbrella root, covers every local app, started or not.
         """,
         inputSchema: %{type: "object", properties: %{}},
         callback: &get_contexts/1
@@ -17,12 +20,9 @@ defmodule CortexEx.MCP.Tools.Contexts do
   end
 
   def get_contexts(_args) do
-    app = Mix.Project.config()[:app]
-    app_module = app |> to_string() |> Macro.camelize()
-
     contexts =
-      project_modules()
-      |> Enum.filter(&context_module?(&1, app_module))
+      ProjectModules.apps()
+      |> Enum.flat_map(&app_contexts/1)
       |> Enum.map(&context_info/1)
       |> Enum.sort_by(& &1.module)
 
@@ -32,6 +32,12 @@ defmodule CortexEx.MCP.Tools.Contexts do
     end
   rescue
     e -> {:error, "contexts failed: #{Exception.message(e)}"}
+  end
+
+  # Each umbrella app has its own namespace.
+  defp app_contexts(app) do
+    app_module = app |> to_string() |> Macro.camelize()
+    app |> ProjectModules.modules() |> Enum.filter(&context_module?(&1, app_module))
   end
 
   defp context_module?(mod, app_module) do
@@ -79,14 +85,5 @@ defmodule CortexEx.MCP.Tools.Contexts do
       functions: functions,
       function_count: length(functions)
     }
-  end
-
-  defp project_modules do
-    app = Mix.Project.config()[:app]
-    Application.load(app)
-    {:ok, modules} = :application.get_key(app, :modules)
-    modules
-  rescue
-    _ -> []
   end
 end

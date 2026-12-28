@@ -1,6 +1,8 @@
 defmodule CortexEx.MCP.Tools.Routes do
   @moduledoc false
 
+  alias CortexEx.MCP.ProjectModules
+
   def tools do
     [
       %{
@@ -9,6 +11,7 @@ defmodule CortexEx.MCP.Tools.Routes do
         description: """
         Lists all Phoenix routes with HTTP method, path, controller/live_view, action, and pipe_through pipelines.
         Equivalent to `mix phx.routes` but as a structured MCP tool.
+        From an umbrella root, covers every local app, started or not.
         """,
         inputSchema: %{type: "object", properties: %{}},
         callback: &get_routes/1
@@ -46,18 +49,10 @@ defmodule CortexEx.MCP.Tools.Routes do
   end
 
   defp find_routers do
-    project_modules()
-    |> Enum.filter(fn mod ->
-      Code.ensure_loaded?(mod) and function_exported?(mod, :__routes__, 0)
-    end)
-  end
-
-  defp project_modules do
-    app = Mix.Project.config()[:app]
-    Application.load(app)
-    {:ok, modules} = :application.get_key(app, :modules)
-    modules
-  rescue
-    _ -> []
+    for app <- ProjectModules.apps(),
+        mod <- ProjectModules.modules(app),
+        ProjectModules.exports?(mod, :__routes__, 0),
+        Code.ensure_loaded?(mod),
+        do: mod
   end
 end
