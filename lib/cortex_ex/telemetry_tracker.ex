@@ -2,7 +2,7 @@ defmodule CortexEx.TelemetryTracker do
   @moduledoc false
   use GenServer
 
-  alias CortexEx.TelemetryOperations
+  alias CortexEx.{RingBuffer, TelemetryOperations}
 
   @max_size 2000
   @handler_id :cortex_ex_telemetry_tracker
@@ -58,7 +58,7 @@ defmodule CortexEx.TelemetryTracker do
              not is_nil(view) and is_integer(duration) and duration >= 0 do
     {:memory, bytes} = Process.info(self(), :memory)
     meta = %{view: view, pid: inspect(self()), memory_bytes: bytes}
-    GenServer.cast(__MODULE__, {:record, name, %{duration: duration}, meta})
+    GenServer.cast(__MODULE__, {:entry, build_entry(name, %{duration: duration}, meta)})
   end
 
   def record([:phoenix, :live_view | _], _, _), do: :ok
@@ -101,7 +101,8 @@ defmodule CortexEx.TelemetryTracker do
       entry = CortexEx.Diagnostics.EctoQueries.project(name, measurements, metadata)
       GenServer.cast(__MODULE__, {:query, entry})
     else
-      GenServer.cast(__MODULE__, {:record, name, measurements, metadata})
+      # Metadata may hold a whole conn or socket. Reduce it before the message copy.
+      GenServer.cast(__MODULE__, {:entry, build_entry(name, measurements, metadata)})
     end
   end
 
@@ -146,7 +147,12 @@ defmodule CortexEx.TelemetryTracker do
   def init(opts) do
     CortexEx.PubSub.init()
     max_size = Keyword.get(opts, :max_size, @max_size)
-    state = %{events: [], max_size: max_size, attached?: false}
+
+    state = %{
+      events: RingBuffer.new(__MODULE__, max_size),
+      max_size: max_size,
+      attached?: false
+    }
 
     state =
       if telemetry_available?() do
@@ -170,7 +176,7 @@ defmodule CortexEx.TelemetryTracker do
   @impl true
   def handle_call(:diagnostic_sample, _from, state) do
     events =
-      for e <- state.events,
+      for e <- RingBuffer.stream(state.events),
           {source, duration} <- slow_event(e),
           do: %{
             timestamp: e.timestamp,
@@ -178,7 +184,7 @@ defmodule CortexEx.TelemetryTracker do
             duration_ms: System.convert_time_unit(duration, :native, :millisecond)
           }
 
-    {:reply, events, state}
+    {:reply, events, state, :hibernate}
   end
 
   def handle_call(:attach, _from, state) do
@@ -196,15 +202,13 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   def handle_call({:ecto_sample, seconds}, _, state) do
-    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
-    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+    recent = recent(state, seconds)
     samples = for %{ecto: sample} <- recent, do: sample
-    {:reply, {samples, length(recent) == state.max_size, state.attached?}, state}
+    {:reply, {samples, length(recent) == state.max_size, state.attached?}, state, :hibernate}
   end
 
   def handle_call({:oban_sample, seconds}, _, state) do
-    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
-    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+    recent = recent(state, seconds)
 
     events =
       for %{
@@ -215,12 +219,11 @@ defmodule CortexEx.TelemetryTracker do
           is_binary(q),
           do: e
 
-    {:reply, {events, length(recent) == state.max_size, state.attached?}, state}
+    {:reply, {events, length(recent) == state.max_size, state.attached?}, state, :hibernate}
   end
 
   def handle_call({:live_view_sample, seconds}, _, state) do
-    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
-    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+    recent = recent(state, seconds)
 
     events =
       for %{
@@ -235,19 +238,18 @@ defmodule CortexEx.TelemetryTracker do
           is_integer(bytes),
           do: %{callback: callback, duration: duration, pid: pid, view: view, memory_bytes: bytes}
 
-    {:reply, {events, length(recent) == state.max_size, state.attached?}, state}
+    {:reply, {events, length(recent) == state.max_size, state.attached?}, state, :hibernate}
   end
 
   def handle_call({:operation_sample, prefix, seconds}, _, state) do
-    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
-    recent = Enum.take_while(state.events, &(DateTime.compare(&1.timestamp, cutoff) != :lt))
+    recent = recent(state, seconds)
 
     samples =
       for e <- filter_by_event(recent, normalize_filter(prefix)),
           e.operation != nil,
           do: e.operation
 
-    {:reply, {samples, length(recent) == state.max_size}, state}
+    {:reply, {samples, length(recent) == state.max_size}, state, :hibernate}
   end
 
   def handle_call({:get_metrics, event_filter, limit}, _from, state) do
@@ -255,11 +257,12 @@ defmodule CortexEx.TelemetryTracker do
 
     result =
       state.events
+      |> RingBuffer.stream()
       |> filter_by_event(filter)
       |> Enum.take(limit)
       |> Enum.map(&Map.drop(&1, [:operation, :ecto]))
 
-    {:reply, result, state}
+    {:reply, result, state, :hibernate}
   end
 
   def handle_call({:slow_queries, threshold_ms}, _from, state) do
@@ -267,11 +270,12 @@ defmodule CortexEx.TelemetryTracker do
 
     result =
       state.events
+      |> RingBuffer.stream()
       |> Enum.filter(fn e ->
         ecto_query_event?(e.name) and total_duration_native(e.measurements) >= threshold_native
       end)
 
-    {:reply, result, state}
+    {:reply, result, state, :hibernate}
   end
 
   def handle_call({:slow_requests, threshold_ms}, _from, state) do
@@ -279,23 +283,23 @@ defmodule CortexEx.TelemetryTracker do
 
     result =
       state.events
+      |> RingBuffer.stream()
       |> Enum.filter(fn e ->
         http_event?(e.name) and
           native_duration(e.measurements) >= threshold_native
       end)
 
-    {:reply, result, state}
+    {:reply, result, state, :hibernate}
   end
 
   def handle_call(:clear, _from, state) do
     CortexEx.PubSub.clear()
-    {:reply, :ok, %{state | events: []}}
+    {:reply, :ok, %{state | events: RingBuffer.clear(state.events)}}
   end
 
   @impl true
-  def handle_cast({:record, event_name, measurements, metadata}, state) do
-    entry = build_entry(event_name, measurements, metadata)
-    store_event(state, entry)
+  def handle_cast({:entry, entry}, state) do
+    store_event(state, Map.put(entry, :timestamp, DateTime.utc_now()))
   end
 
   def handle_cast({:query, projected}, state),
@@ -316,8 +320,7 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   defp store_event(state, entry) do
-    events = [entry | state.events] |> Enum.take(state.max_size)
-    {:noreply, %{state | events: events}}
+    {:noreply, %{state | events: RingBuffer.push(state.events, entry)}}
   end
 
   # -- :telemetry handler callback --
@@ -346,6 +349,14 @@ defmodule CortexEx.TelemetryTracker do
   end
 
   # -- Private helpers --
+
+  defp recent(state, seconds) do
+    cutoff = DateTime.add(DateTime.utc_now(), -seconds, :second)
+
+    state.events
+    |> RingBuffer.stream()
+    |> Enum.take_while(&(DateTime.compare(&1.timestamp, cutoff) != :lt))
+  end
 
   defp project_event(name, m, meta) do
     operation = TelemetryOperations.project(name, m, meta)
@@ -405,8 +416,7 @@ defmodule CortexEx.TelemetryTracker do
       name: event_name,
       operation: TelemetryOperations.project(event_name, measurements, metadata),
       measurements: sanitize_measurements(measurements),
-      metadata: sanitize_metadata(metadata),
-      timestamp: DateTime.utc_now()
+      metadata: sanitize_metadata(metadata)
     }
   end
 
@@ -445,8 +455,10 @@ defmodule CortexEx.TelemetryTracker do
 
   defp sanitize_metadata(_), do: %{}
 
+  defp sanitize_value(v) when is_binary(v), do: RingBuffer.detach(v)
+
   defp sanitize_value(v)
-       when is_binary(v) or is_integer(v) or is_float(v) or is_boolean(v) or is_nil(v),
+       when is_integer(v) or is_float(v) or is_boolean(v) or is_nil(v),
        do: v
 
   defp sanitize_value(v) when is_atom(v), do: v

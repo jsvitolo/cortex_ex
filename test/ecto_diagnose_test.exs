@@ -71,7 +71,16 @@ defmodule CortexEx.EctoDiagnoseTest do
     assert %{"possible_n_plus_one" => 1, "matched_queries" => 3, "omitted_groups" => 1} =
              report(%{"request_id" => hd(ids), "min_repetitions" => 2, "limit" => 1})
 
-    refute inspect(:sys.get_state(TelemetryTracker)) =~ "secret"
+    # Entries live in a private table, so read them from inside the tracker.
+    parent = self()
+
+    :sys.replace_state(TelemetryTracker, fn state ->
+      send(parent, {:stored, CortexEx.RingBuffer.to_list(state.events)})
+      state
+    end)
+
+    assert_receive {:stored, [_ | _] = stored}
+    refute inspect(stored) =~ "secret"
   end
 
   test "normalizes repeated SELECTs and separates pool wait from execution and idle time" do

@@ -63,7 +63,8 @@ defmodule CortexEx.Recorder do
 
     state = %{
       prometheus: Prometheus.init_cache(),
-      table: :ets.new(__MODULE__, [:ordered_set, :private]),
+      # Up to 3600 samples with repeated keys and labels, read a few at a time.
+      table: :ets.new(__MODULE__, [:ordered_set, :private, :compressed]),
       interval: interval,
       retention: minutes * 60_000,
       top: top,
@@ -93,7 +94,8 @@ defmodule CortexEx.Recorder do
   @impl true
   def handle_info({:timeout, ref, :sample}, %{timer: ref} = state) do
     state = capture(state)
-    {:noreply, schedule(state, state.next_interval)}
+    # Each scan leaves garbage behind. Release it while idle until the next one.
+    {:noreply, schedule(state, state.next_interval), :hibernate}
   end
 
   def handle_info({:timeout, _, :sample}, state), do: {:noreply, state}
