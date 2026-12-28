@@ -541,12 +541,13 @@ CortexEx.Migration.migrated_version(repo: MyApp.Repo, prefix: "tenant_a")</code>
 <details id="emqx" data-p="Opcional">
 <summary><span class="num">I04</span><span class="title"><code>emqx</code><b>EMQX</b><span class="question">O broker MQTT tem consumidores lentos?</span></span><span class="tag">Opcional</span></summary>
 <div class="body">
-<div class="meta"><span>Complexidade · A estimar</span><span>Acesso proposto · read</span><a href="#emqx">Link direto</a></div>
+<div class="meta"><span>Complexidade · Média</span><span>Acesso · read</span><a href="diagnose.html#emqx">Guia de uso</a><a href="#emqx">Link direto</a></div>
 <div class="grid">
 <div><b>Escopo</b><p>Investigar filas, descartes, conflitos de sessão e alarmes de sobrecarga.</p></div>
 <div><b>Dependências e cuidados</b><p>Detectar a biblioteca e a versão em execução. Consultar apenas métricas agregadas e indicar indisponibilidade quando o adaptador estiver ausente.</p></div>
 <div><b>Como validar</b><p>Reproduzir duas sessões concorrentes sem revelar identificadores de cliente.</p></div>
 </div>
+<div class="example">Exemplo de uso</div><pre><code>{"name":"emqx","arguments":{}}</code></pre>
 
 </div>
 </details>
